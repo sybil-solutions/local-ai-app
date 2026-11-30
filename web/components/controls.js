@@ -17,7 +17,7 @@ export const TextLink = ({ label, go, href, style }) => (href
 export const Toggle = ({ on, act, data: values, label }) => html`<button class="switch${on ? ' on' : ''}" role="switch" aria-checked="${on ? 'true' : 'false'}" aria-label="${label}"${data({ act, ...values })}></button>`;
 // A labelled text field. `name` is where what is typed is kept (s.form[name]); `save` saves it when you leave the field.
 export const Field = ({ name, label, value = '', placeholder, type = 'text', save }) => html`<div class="label">${label}</div><input class="field"${attrs({ type, placeholder })}${data({ f: name, save })} spellcheck="false" autocomplete="off" aria-label="${label}" value="${value}">`;
-export const Select = ({ label, save, value, options }) => html`<div class="label">${label}</div><select class="field"${data({ save })} aria-label="${label}">${options.map((o) => html`<option value="${o.id}"${attrs({ selected: o.id === value })}>${o.name}</option>`)}</select>`;
+export const Select = ({ label, save, value, options }) => html`<div class="label">${label}</div><select class="field"${data({ save })} aria-label="${label}"><button><selectedcontent></selectedcontent></button>${options.map((o) => html`<option value="${o.id}"${attrs({ selected: o.id === value })}>${o.name}</option>`)}</select>`;
 // A few choices in a row, one of them on. Each choice is [value, label].
 export const Segmented = ({ choices, on, act, data: values, kind = 'seg' }) => html`<div class="${kind}">${choices.map(([v, label]) => html`<button class="${v === on ? 'on' : ''}"${data({ act, v, ...values })}>${label}</button>`)}</div>`;
 // Tabs that open screens. Each tab is [screen, label].

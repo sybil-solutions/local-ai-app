@@ -16,7 +16,7 @@ export const put = (el, markup) => { el.innerHTML = String(markup); };
 const drawn = new Map();
 let drawnId = null;
 function swap(el, markup, id, force, scrollers) {
-  const text = String(markup), typing = el.contains(document.activeElement) && document.activeElement.matches('input, textarea, select');
+  const text = String(markup), typing = el.contains(document.activeElement) && document.activeElement.matches('input, textarea, select, option');
   if (text === drawn.get(el) || (typing && !force && id === drawnId)) return;
   const keep = id === drawnId ? [el.scrollTop, ...[...el.querySelectorAll(scrollers)].map((e) => e.scrollTop)] : [];
   put(el, text);

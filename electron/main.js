@@ -5,7 +5,7 @@ import { readFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { app, BrowserWindow, dialog, ipcMain, Menu, screen, session, shell } from 'electron';
+import { app, BrowserWindow, dialog, ipcMain, Menu, nativeTheme, screen, session, shell } from 'electron';
 import { installerFor } from './updater.js';
 
 // The app is Local AI, whichever way it was started. The installed app says so by itself. Run from source, the
@@ -13,6 +13,7 @@ import { installerFor } from './updater.js';
 // the app can name itself (its menus, About, the folder its window's settings are kept in) is named here.
 const NAME = 'Local AI';
 app.setName(NAME);
+nativeTheme.themeSource = 'dark';
 
 const PORT = +(process.env.LOCAL_AI_PORT || 18700);
 const ORIGIN = `http://127.0.0.1:${PORT}`;

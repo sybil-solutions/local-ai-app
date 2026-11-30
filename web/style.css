@@ -87,8 +87,22 @@ a.btn { line-height: 40px; text-decoration: none; box-sizing: border-box; }
 .field { height: 44px; box-sizing: border-box; border: 1px solid var(--line); border-radius: 4px; padding: 0 12px; display: flex; align-items: center; color: var(--muted); font: 400 13px var(--ui); }
 input.field, select.field, textarea.box { width: 100%; box-sizing: border-box; background: none; color: var(--text); outline: none; resize: none; flex: none; }
 /* A dropdown draws its own arrow, a field's padding in from the edge. The browser's sits against the border. */
-select.field { -webkit-appearance: none; appearance: none; padding-right: 38px; background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 8' fill='none' stroke='%23aaa7a1' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M1.5 1.5 6 6l4.5-4.5'/%3E%3C/svg%3E") no-repeat right 14px center / 11px 7px; cursor: pointer; }
-input.field:focus, select.field:focus, textarea.box:focus { border-color: var(--accent); }
+select.field { --arrow: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 8' fill='none' stroke='%23aaa7a1' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M1.5 1.5 6 6l4.5-4.5'/%3E%3C/svg%3E"); -webkit-appearance: none; appearance: none; padding-right: 38px; background: var(--bg) var(--arrow) no-repeat right 14px center / 11px 7px; cursor: pointer; }
+select.field:hover { border-color: var(--muted); }
+select.field option { background: var(--surface); color: var(--text); }
+@supports (appearance: base-select) {
+  select.field, select.field::picker(select) { appearance: base-select; }
+  select.field { gap: 8px; padding-right: 14px; background-image: none; }
+  select.field > button { flex: 1; min-width: 0; display: flex; align-items: center; text-align: left; outline: none; }
+  select.field selectedcontent { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  select.field::picker-icon { content: ""; width: 11px; height: 7px; flex: none; margin-left: auto; background: var(--arrow) no-repeat center / contain; }
+  select.field::picker(select) { margin: 4px 0; padding: 4px; width: anchor-size(width); box-sizing: border-box; overflow-x: hidden; background: var(--surface); color: var(--text); border: 1px solid var(--line); border-radius: 8px; box-shadow: 0 12px 32px rgba(0,0,0,.5); font: 400 13px var(--ui); }
+  select.field option { padding: 8px 10px; border-radius: 6px; background: transparent; color: var(--text); gap: 8px; cursor: pointer; white-space: normal; overflow-wrap: anywhere; }
+  select.field option:hover, select.field option:focus { background: rgba(255,255,255,.08); }
+  select.field option:checked { color: var(--accent); font-weight: 500; }
+  select.field option::checkmark { color: var(--accent); font-size: 11px; flex: none; }
+}
+input.field:focus, select.field:focus, select.field:focus-within, textarea.box:focus { border-color: var(--accent); }
 input.field::placeholder { color: var(--muted); }
 textarea.box { min-height: 110px; font: 400 12px/1.6 ui-monospace, SFMono-Regular, Menlo, monospace; }
 input[type=range] { width: 100%; margin: 0; accent-color: var(--accent); }

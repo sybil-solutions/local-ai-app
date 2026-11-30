@@ -80,7 +80,7 @@ addEventListener('keydown', (e) => {
     return;
   }
   // Desktop keys: 1 to 6 for the sections, Esc to go back, and on Home the arrows pick a model and Enter starts it.
-  if (!isFull() || !s.snap || e.ctrlKey || e.metaKey || e.altKey || /INPUT|TEXTAREA|SELECT/.test(e.target.tagName)) return;
+  if (!isFull() || !s.snap || e.ctrlKey || e.metaKey || e.altKey || /INPUT|TEXTAREA|SELECT|OPTION/.test(e.target.tagName)) return;
   const home = !s.nav && resolve() === 'off';
   if (/^[1-6]$/.test(e.key)) jump(NAV[+e.key - 1][2]);
   else if (e.key === 'Escape') { if (s.agentsOpen) s.agentsOpen = false; else go(s.nav === 'edit' ? 'back' : 'home'); }
