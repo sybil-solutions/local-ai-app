@@ -16,7 +16,7 @@ export const NAV = [['home', 'Home', 'home'], ['models', 'Models', 'adv-models']
 const SECTION = {
   'adv-models': 'models', 'model-page': 'models', edit: 'models', agent: 'agents', usage: 'usage',
   machines: 'machines', addmachine: 'machines', 'm-connect': 'machines', 'm-linked': 'machines', 'm-fail': 'machines', 'm-install': 'machines', 'm-setup': 'machines',
-  settings: 'settings', advanced: 'settings', 'home-edit': 'settings', background: 'settings', endpoints: 'settings', registry: 'settings', 'hf-token': 'settings', 'app-update': 'settings',
+  settings: 'settings', advanced: 'settings', 'home-edit': 'settings', background: 'settings', crop: 'settings', endpoints: 'settings', registry: 'settings', 'hf-token': 'settings', 'app-update': 'settings',
 };
 const SETTINGS = [['home-edit', 'Home screen'], ['background', 'Background'], ['endpoints', 'API endpoints'], ['registry', 'Registry'], ['hf-token', 'Hugging Face token']];
 
@@ -63,8 +63,8 @@ export function DeskPage(page) {
   if (SECTION[page] === 'models') return ModelsPage(page);
   if (page === 'agent') return html`<div class="pwrap pg"><div class="ptitle">Agents</div><div class="psub">Pick the one Open uses, or install another</div>${AgentList('agent')}<div class="pfield">${AgentsFoot()}</div></div>`;
   if (SECTION[page] === 'settings') {
-    const on = page === 'settings' || page === 'advanced' ? 'home-edit' : page;
-    return html`<div class="ssplit"><div class="smenu">${SETTINGS.map(([id, label]) => html`<button class="${id === on ? 'on' : ''}"${data({ nav: id })}>${label}</button>`)}${VersionFoot()}</div><div class="pg">${body(on)}</div></div>`;
+    const on = page === 'settings' || page === 'advanced' ? 'home-edit' : page, active = on === 'crop' ? 'background' : on;
+    return html`<div class="ssplit"><div class="smenu">${SETTINGS.map(([id, label]) => html`<button class="${id === active ? 'on' : ''}"${data({ nav: id })}>${label}</button>`)}${VersionFoot()}</div><div class="pg">${body(on)}</div></div>`;
   }
   const top = NAV.some((n) => n[2] === page) || page === 'key';
   return html`<div class="pwrap pg${page === 'usage' ? ' wide' : ''}">${!top && html`<button class="pback" data-go="back">${Icon('left', 14)}Back</button>`}${body(page)}</div>`;

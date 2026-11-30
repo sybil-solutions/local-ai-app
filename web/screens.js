@@ -1,14 +1,15 @@
 // Every screen, as a function that returns its markup. The panel shows one at a time; the desktop layout shows the
 // same ones as pages. A screen only arranges components (web/components/): it reads the state and decides what goes where.
+import { cropImgStyle, cropRatio, thumbOf } from './art.js';
 import { AgentList, AgentsFoot, RunOnSelect } from './components/agents.js';
-import { Button, CopyField, Field, LinkButton, ScreenTabs, TextLink, Toggle } from './components/controls.js';
+import { Button, CopyField, Field, LinkButton, ScreenTabs, Segmented, TextLink, Toggle } from './components/controls.js';
 import { HomeBlocks, OpenButtons, StartButton, Status, StopButton } from './components/home.js';
 import { Grip } from './components/icons.js';
 import { BareBar, Box, CloseBar, Head, HomeBar, KeyValue, Label, Line, NavRow, Note, ProgressBar, Row, Scroll, Spacer, SwitchRow, VersionFoot } from './components/layout.js';
 import { EditButton, EditForm, ListRow, meta, ModelCard, ModelDetail, UseButton } from './components/models.js';
 import { UsageBody } from './components/usage.js';
 import { ago, count, mins } from './format.js';
-import { data, html } from './html.js';
+import { attrs, data, html } from './html.js';
 import { all, D, here, homeCfg, model, newer, picks, run, s, sections } from './state.js';
 
 // Another machine that can run models, offered when this one can't.
@@ -67,7 +68,7 @@ const Plain = (id) => { const st = STATE[id](); return html`${HomeBar()}${Status
 export const look = (id) => (id === 'awake' || id === 'opened' ? { pose: 'work', p: 1 } : STATE[id] ? STATE[id]() : { pose: 'apart', p: 0 });
 export const lit = ({ pose, p }) => (pose === 'work' || pose === 'touch' ? 1 : pose === 'reach' ? +p || 0 : 0);
 
-const BACKGROUNDS = [['clouds', 'Clouds', 'Sky'], ['fresco', 'The Creation of Adam', 'Michelangelo'], ['own', 'Your own picture', 'Choose a file'], ['none', 'None', 'Plain dark']];
+const BACKGROUNDS = [['clouds', 'Clouds', 'Sky'], ['fresco', 'The Creation of Adam', 'Michelangelo'], ['none', 'None', 'Plain dark']];
 const BLOCK_NAMES = { hands: ['Picture', 'Behind the model’s name, lit while it runs'], models: ['Model picks', 'Fast, balanced and smart'], stats: ['Live stats', 'Speed and tokens, live'], usage: ['Usage', 'Tokens served, by day'], gpus: ['GPUs', 'Memory on each GPU'] };
 const SettingsTabs = (on) => ScreenTabs([['settings', 'General'], ['advanced', 'Advanced']], on);
 const yes = (apis, k) => (apis ? (apis.includes(k) ? 'Yes' : 'No') : '—');
@@ -97,10 +98,22 @@ export const SCREENS = {
     return html`${CloseBar()}${Head('Home screen')}${Note('Switch on what Home shows. Drag to change the order.')}${Scroll(order.map(row), { sort: true })}`;
   },
   background: () => {
-    const { bg, tone } = document.documentElement.dataset;
-    const row = ([k, name, hint]) => Row({ act: 'bg', data: { bg: k }, before: html`<i class="bgthumb bg-${k}"></i>`, name, sub: k === 'own' && s.snap.picture ? 'Choose another' : hint, right: k === bg ? 'In use' : '' });
-    const mono = bg !== 'none' && SwitchRow({ name: 'Black and white', sub: tone === 'gray' ? 'Stays grey while a model runs' : 'Lights up in colour while a model runs', toggle: Toggle({ on: tone === 'gray', act: 'tone', label: 'Black and white' }) });
-    return html`${CloseBar()}${Head('Background')}${Scroll(html`${BACKGROUNDS.map(row)}${mono}`)}`;
+    const { bg, tone } = document.documentElement.dataset, pics = s.snap.pictures || [], activeId = s.snap.pictureId || (s.snap.picture ? 'legacy' : null);
+    const row = ([k, name, hint]) => Row({ act: 'bg', data: { bg: k }, before: html`<i class="bgthumb bg-${k}"></i>`, name, sub: hint, right: k === bg ? 'In use' : '' });
+    const picRow = (p) => {
+      const url = thumbOf(p.id), on = bg === 'own' && activeId === p.id;
+      return html`<div class="item vrow"><button class="vpick"${data({ act: 'usepic', id: p.id })}><span class="bgrow"><i class="bgthumb bg-pic"${attrs({ style: url ? `background-image:url("${url}")` : false })}></i><span><b>${p.name || 'Picture'}</b><small>${on ? 'In use' : 'Use as background'}</small></span></span></button><span class="bgacts"><button class="vact"${data({ act: 'croppic', id: p.id })}>Crop</button><button class="vact muted"${data({ act: 'delpic', id: p.id })} aria-label="Remove ${p.name || 'picture'}">Remove</button></span></div>`;
+    };
+    const add = Row({ act: 'bg', data: { bg: 'own' }, before: html`<i class="bgthumb bg-add">+</i>`, name: 'Add pictures', sub: 'Choose one or more files' });
+    const mono = bg !== 'none' && SwitchRow({ name: 'Black and white', sub: tone === 'gray' ? 'Shown in black and white' : 'Shown in colour', toggle: Toggle({ on: tone === 'gray', act: 'tone', label: 'Black and white' }) });
+    return html`${CloseBar()}${Head('Background')}${Scroll(html`${BACKGROUNDS.map(row)}${Label('Your pictures', { group: true })}${pics.map(picRow)}${add}${mono}`)}`;
+  },
+  crop: () => {
+    const c = s.crop;
+    if (!c) return html`${CloseBar()}${Note('No picture selected')}`;
+    const more = c.queue.length - c.index - 1, title = c.queue.length > 1 ? `Crop picture (${c.index + 1} of ${c.queue.length})` : 'Crop picture';
+    const aspects = [['win', 'Window'], ['16:9', '16:9'], ['4:3', '4:3'], ['orig', 'Original']];
+    return html`${CloseBar()}${Head(title)}${Note('Drag to position, scroll or slide to zoom.')}${Segmented({ choices: aspects, on: c.aspect, act: 'cropaspect', kind: 'useg' })}<div class="crop-wrap"><div class="crop-box" data-crop style="--ar:${cropRatio(c).toFixed(4)}"><img src="${c.url}" style="${cropImgStyle(c)}" draggable="false" alt=""></div></div><div class="crop-zoom"><span class="label">Zoom</span><input type="range" min="1" max="4" step="0.02" value="${c.zoom.toFixed(2)}" data-f="cropzoom" aria-label="Zoom"></div><div class="crop-acts">${Button({ label: more > 0 ? 'Save & next' : 'Save', act: 'cropsave', kind: 'go' })}${more > 0 && Button({ label: `Save all (${more + 1})`, act: 'cropsaveall' })}${Button({ label: 'Cancel', act: 'cropcancel' })}</div>`;
   },
   agent: () => html`${CloseBar()}${Head('Agents')}${Note('Open uses the default. Tap one to make it the default.')}${Scroll(AgentList('agent'))}${AgentsFoot()}`,
   machines: () => {

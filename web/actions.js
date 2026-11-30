@@ -1,6 +1,6 @@
 // What buttons do and what screens fetch. A button carries data-act (an entry in ACTS) and may carry data-go (the
 // screen to open after). A change on the server comes back through the snapshot; nothing here redraws machine state.
-import { pickBg, setTone } from './art.js';
+import { closeCrop, delPic, editPic, loadOwn, pickBg, saveCrop, setTone, usePic } from './art.js';
 import { markdown } from './markdown.js';
 import { STATE } from './screens.js';
 import { agentScoped, all, api, cardKey, chosen, homeCfg, isFull, model, outdated, picks, run, runHost, s, scoped, send, shellWindow, store } from './state.js';
@@ -26,6 +26,7 @@ async function loadCard(id) {
 }
 export const LOAD = {
   usage: () => load('usage', (u) => { s.usage = u; }),
+  background: () => loadOwn(),
   endpoints: () => { s.ends = null; return load('endpoints', (e) => { s.ends = e; }); },
   // The list comes at once from what the server already knew; when that was an old one, the new one is fetched as soon as it is ready.
   machines: async () => {
@@ -53,14 +54,15 @@ export function go(id) {
   moves++;
   const wasAgents = s.agentsOpen;
   s.agentsOpen = false;
-  if (id === 'home') { s.nav = null; s.trail.length = 0; return; }
+  if (id === 'home') { closeCrop(); s.nav = null; s.trail.length = 0; return; }
   if (id === 'chooser' && isFull()) { s.agentsOpen = !wasAgents; return; }
+  if (s.nav === 'crop' && id !== 'crop') closeCrop();
   if (id === 'back') s.nav = s.trail.pop() ?? null;
   else { if (s.nav !== id && !STATE[s.nav]) s.trail.push(s.nav); s.nav = id; }
   Promise.resolve(LOAD[s.nav]?.()).catch((e) => { s.note = e.message; render(true); }); // a screen you return to loads again
 }
 // Opens a section from the top bar: nothing to go back to.
-export const jump = (id) => { s.trail.length = 0; s.nav = null; go(id); s.trail.length = 0; };
+export const jump = (id) => { closeCrop(); s.trail.length = 0; s.nav = null; go(id); s.trail.length = 0; };
 
 // A model someone else started is stopped only when Local Studio started it (the server asks Local Studio).
 const stopRun = () => { const r = run(); s.opened = null; return r && (!r.external || r.byStudio) ? send(scoped(`runs/${r.id}`), 'DELETE') : null; };
@@ -83,7 +85,7 @@ const FLAGS = { ctx: ['--max-model-len', '--context-length', '--ctx-size', '-c']
 
 // Actions that only change what the page shows, or save a switch. They never wait for one another, so two switches
 // pressed quickly both count. Every other action is one at a time: a second press while it runs is ignored.
-export const LIGHT = new Set(['pick', 'expand', 'model', 'toggle', 'tone', 'span', 'period', 'draft', 'dismiss', 'appauto', 'copy']);
+export const LIGHT = new Set(['pick', 'expand', 'model', 'toggle', 'tone', 'span', 'period', 'draft', 'dismiss', 'appauto', 'copy', 'cropaspect']);
 // Each gets the button's data-* values and the button. Returning 'keep' leaves the screen as it is (no redraw), and
 // 'stay' says the action opened a screen itself, so the button's own data-go is not followed.
 export const ACTS = {
@@ -163,6 +165,13 @@ export const ACTS = {
   key: () => { s.key = (s.form.key || '').trim(); store('key', s.key); s.needKey = false; },
   refresh: () => send(scoped('refresh')),
   bg: (d) => pickBg(d.bg),
+  usepic: (d) => usePic(d.id),
+  croppic: async (d) => { await editPic(d.id); return 'stay'; },
+  delpic: (d) => delPic(d.id),
+  cropaspect: (d) => { if (s.crop) Object.assign(s.crop, { aspect: d.v, zoom: 1, x: 0.5, y: 0.5 }); },
+  cropsave: async () => { if (await saveCrop(false) === 'done') go(s.trail.length ? 'back' : 'background'); return 'stay'; },
+  cropsaveall: async () => { await saveCrop(true); go(s.trail.length ? 'back' : 'background'); return 'stay'; },
+  cropcancel: () => { closeCrop(); go(s.trail.length ? 'back' : 'background'); return 'stay'; },
   tone: () => setTone(root.dataset.tone === 'gray' ? 'color' : 'gray'),
   toggle: (d) => { const h = homeCfg(); return saveHome({ order: h.order, on: h.on.includes(d.k) ? h.on.filter((k) => k !== d.k) : [...h.on, d.k] }); },
   span: (d) => { s.span = d.v; },

@@ -1,6 +1,5 @@
 // The snapshot: everything the app shows about this machine, as one piece of JSON. GET /api/state returns it.
 // Clients long-poll it and redraw from it; nothing else pushes.
-import { existsSync } from 'node:fs';
 import { hostname } from 'node:os';
 import { gzipSync } from 'node:zlib';
 import * as agents from './agents.js';
@@ -10,7 +9,7 @@ import { showRuns } from './omarchy.js';
 import * as recipes from './recipes.js';
 import * as update from './update.js';
 import * as usage from './usage.js';
-import { at, config } from './util.js';
+import { activePicture, config, listPictures } from './util.js';
 import * as weights from './weights.js';
 
 const JSON_TYPE = { 'content-type': 'application/json' };
@@ -21,12 +20,14 @@ let snapshot = '{}', zipped = null, signature = '', version = 0, waiters = [];
 export async function publish() {
   const groups = recipes.groups(engine.status.gpus), list = await agents.list(), term = await agents.terminalChoice();
   for (const g of groups) for (const r of g.recipes) r.ready = weights.onDisk(recipes.find(r.id).launch);
+  const pics = listPictures(), active = activePicture(pics);
   const state = {
     // Apple silicon runs its recipes as host programs, so Docker is only asked for where a container recipe needs it.
     name: hostname(), os: process.platform, docker: engine.status.docker, needsDocker: !engine.status.gpus.length || !engine.status.gpus.every((g) => g.unified), gpus: engine.status.gpus, free: engine.freeGpus().map((g) => g.index), groups, runs: engine.listRuns(),
     usage: usage.view(), catalog: recipes.registry(), last: config.last || null, devices: machines.views(),
     agents: list, agent: (list.find((a) => a.id === config.agent && a.installed) || list.find((a) => a.installed))?.id || config.agent, folder: config.folder, ...term,
-    home: config.home || null, background: config.background || 'clouds', tone: config.tone || null, picture: (config.picture && existsSync(at('background')) && config.picture.at) || null, app: update.view(), hfToken: weights.tokenHint(),
+    home: config.home || null, background: config.background || 'clouds', tone: config.tone || null,
+    picture: active?.at || null, pictureId: active?.id || null, pictures: pics.map(({ id, at: ts, name }) => ({ id, at: ts, name })), app: update.view(), hfToken: weights.tokenHint(),
   };
   showRuns(state.runs); // Omarchy's Agents panel, where there is one
   const text = JSON.stringify(state);

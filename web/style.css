@@ -204,6 +204,18 @@ a.vact { display: flex; align-items: center; text-decoration: none; }
 .bgthumb { flex: none; width: 46px; height: 28px; border-radius: 3px; border: 1px solid var(--line); background: var(--paint) 49% 56% / 240% auto no-repeat; }
 [data-tone=gray] .bgthumb { filter: grayscale(1); }
 .bg-own { background-image: var(--own, none); background-size: cover; background-position: center; }
+.bg-pic { background: var(--surface) center / cover no-repeat; }
+.bg-add { background: var(--surface); display: inline-flex; align-items: center; justify-content: center; color: var(--muted); font: 400 18px/1 var(--ui); }
+.bgacts { display: flex; align-items: center; gap: 10px; flex: none; }
+.vact.muted { color: var(--muted); }
+.crop-wrap { display: flex; justify-content: center; margin: 4px 0; --crop-h: 300px; }
+.crop-box { position: relative; width: min(100%, 520px, calc(var(--crop-h) * var(--ar, 1.6))); aspect-ratio: var(--ar, 1.6); overflow: hidden; border-radius: 6px; border: 1px solid var(--line); background: var(--ground); cursor: grab; touch-action: none; user-select: none; }
+.crop-box:active { cursor: grabbing; }
+.crop-box img { position: absolute; max-width: none; pointer-events: none; }
+.crop-zoom { display: flex; align-items: center; gap: 12px; max-width: 520px; }
+.crop-acts { display: flex; flex-wrap: wrap; gap: 8px; }
+.frame .crop-wrap { --crop-h: 180px; }
+.frame .crop-acts .btn { flex: 1; min-width: 0; }
 .bg-none { background: var(--bg); }
 .bg-clouds { background: url(/clouds.webp) 60% 30% / cover no-repeat; }
 .dove { display: block; height: 16px; width: 12px; flex: none; margin-right: 7px; }
@@ -282,6 +294,7 @@ a.vact { display: flex; align-items: center; text-decoration: none; }
 #art img { position: absolute; max-width: none; }
 #art .mono { filter: grayscale(1) brightness(.4) contrast(1.05); }
 #art .color { filter: grayscale(1) brightness(.84) contrast(1.08); opacity: var(--lit, 0); transition: opacity .25s; }
+[data-tone=color] #art .mono { filter: brightness(.42) contrast(1.05); }
 [data-tone=color] #art .color { filter: brightness(.9) contrast(1.04); }
 [data-bg=none] #art { display: none; }
 html:not([data-bg=none]) .frame .screen:has(canvas.art) { position: relative; isolation: isolate; }
@@ -289,6 +302,7 @@ html:not([data-bg=none]) .frame .screen canvas.art { visibility: hidden; }
 html:not([data-bg=none]) .frame .screen:has(canvas.art)::before, html:not([data-bg=none]) .frame .screen:has(canvas.art)::after { content: ''; position: absolute; inset: var(--py, 0px) 0 0 0; z-index: -1; pointer-events: none; background-image: none, var(--pimg); background-position: 0 0, var(--ppos); background-size: auto, var(--psz); background-repeat: no-repeat; -webkit-mask-image: linear-gradient(#000 156px, transparent 281px); mask-image: linear-gradient(#000 156px, transparent 281px); }
 html:not([data-bg=none]) .frame .screen:has(canvas.art)::before { background-image: none, var(--pimg); filter: grayscale(1) brightness(.4) contrast(1.05); }
 html:not([data-bg=none]) .frame .screen:has(canvas.art)::after { filter: grayscale(1) brightness(.84) contrast(1.08); opacity: var(--lit, 0); transition: opacity .25s; -webkit-mask-image: linear-gradient(rgba(0,0,0,.5), #000 78px, #000 125px, rgba(0,0,0,.18) 198px, transparent 250px); mask-image: linear-gradient(rgba(0,0,0,.5), #000 78px, #000 125px, rgba(0,0,0,.18) 198px, transparent 250px); }
+html[data-tone=color] .frame .screen:has(canvas.art)::before { filter: brightness(.42) contrast(1.05); }
 html[data-tone=color] .frame .screen:has(canvas.art)::after { filter: brightness(.9) contrast(1.04); }
 /* Under another block the picture starts at its own block and fades in, instead of reaching up behind what is above it. */
 html:not([data-bg=none]) .frame .screen.lowpic:has(canvas.art)::before { -webkit-mask-image: linear-gradient(transparent 52px, #000 100px, #000 156px, transparent 281px); mask-image: linear-gradient(transparent 52px, #000 100px, #000 156px, transparent 281px); }

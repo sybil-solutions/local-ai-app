@@ -7,8 +7,11 @@ const root = document.documentElement, frame = document.querySelector('#art'), p
 // point sits in the panel, and where it sits on the desktop. The fresco is shown in the panel at a scale chosen for the hands.
 const PICS = { clouds: { url: '/clouds.webp', x: 1100, y: 760, w: 2000, h: 1611 }, fresco: { url: '/fresco.webp', x: 982, y: 566, w: 2000, h: 1015, k: 0.56 } };
 const FIRST = 'clouds', PANEL = { y: 116, top: 368 }, DESK = [0.5, 0.36]; // the point kept in view sits in the middle of the panel, 116 down
-let own = null, redraw = () => {};
+let own = null, redraw = () => {}, openCropScreen = () => {};
+const thumbs = new Map(), loading = new Set(); // id -> { at, url, w, h }
 export const onChange = (fn) => { redraw = fn; };
+export const onCrop = (fn) => { openCropScreen = fn; };
+export const thumbOf = (id) => thumbs.get(id)?.url || '';
 const picture = () => (root.dataset.bg === 'own' ? own : PICS[root.dataset.bg] || PICS[FIRST]);
 
 // The picture (clouds, fresco, own or none) and its tone (gray or color) are two settings. The sky and your own
@@ -23,7 +26,7 @@ export function applyBg() {
   const saved = s.snap?.background || store('la-bg') || FIRST;
   const [choice, tone] = LEGACY[saved] || [saved, saved === 'fresco' ? 'gray' : 'color'];
   root.dataset.bg = choice === 'own' && !own ? FIRST : choice;
-  root.dataset.tone = s.snap?.tone || store('la-tone') || tone;
+  root.dataset.tone = s.snap ? (s.snap.tone || tone) : (store('la-tone') || tone);
   store('la-bg', choice);
   store('la-tone', root.dataset.tone);
   // Large enough to cover the panel's width on both sides of the point kept in view, however wide the panel is.
@@ -35,41 +38,154 @@ export function applyBg() {
   drawArt();
 }
 
-// Your own picture lives on the server; its centre is the point kept in view.
-let asked = null; // the picture last asked for, so one that is loading or can't be had is not asked for again
+function loadImg(url) {
+  return new Promise((done, fail) => { const img = new Image(); img.onload = () => done(img); img.onerror = () => fail(new Error('Could not read that picture')); img.src = url; });
+}
+async function fetchPic(id, at) {
+  const key = `${id}:${at}`;
+  if (thumbs.get(id)?.at === at) return thumbs.get(id);
+  if (loading.has(key)) return null;
+  loading.add(key);
+  try {
+    const res = await fetch(id ? `/api/background?id=${encodeURIComponent(id)}` : '/api/background', { headers: { authorization: `Bearer ${s.key}` } });
+    if (!res.ok) return null;
+    const url = URL.createObjectURL(await res.blob());
+    let img;
+    try { img = await loadImg(url); } catch { URL.revokeObjectURL(url); return null; }
+    const old = thumbs.get(id);
+    if (old) URL.revokeObjectURL(old.url);
+    const entry = { id, at, url, x: img.width / 2, y: img.height / 2, w: img.width, h: img.height };
+    thumbs.set(id, entry);
+    return entry;
+  } catch { return null; } finally { loading.delete(key); }
+}
+
+// Your own pictures live on the server; the active one's centre is the point kept in view.
 export async function loadOwn() {
-  const at = s.snap.picture;
-  if (!at || own?.at === at || asked === at) return;
-  asked = at;
-  const res = await fetch('/api/background', { headers: { authorization: `Bearer ${s.key}` } });
-  if (!res.ok) return;
-  const url = URL.createObjectURL(await res.blob()), img = new Image();
-  img.onload = () => { own = { at, url, x: img.width / 2, y: img.height / 2, w: img.width, h: img.height }; root.style.setProperty('--own', `url("${url}")`); applyBg(); redraw(); };
-  img.src = url;
+  const pics = s.snap?.pictures || [], activeId = s.snap?.pictureId || (s.snap?.picture ? 'legacy' : null);
+  const keep = new Set(pics.map((p) => p.id));
+  for (const [id, entry] of thumbs) if (!keep.has(id) && id !== activeId) { URL.revokeObjectURL(entry.url); thumbs.delete(id); }
+  if (!activeId) { if (own) { own = null; root.style.removeProperty('--own'); applyBg(); } return; }
+  const activeAt = s.snap.picture, hit = thumbs.get(activeId);
+  if (hit?.at === activeAt) {
+    if (own?.url !== hit.url) { own = hit; root.style.setProperty('--own', `url("${hit.url}")`); applyBg(); redraw(); }
+  } else {
+    const got = await fetchPic(activeId, activeAt);
+    if (got && (s.snap?.pictureId || 'legacy') === activeId) { own = got; root.style.setProperty('--own', `url("${got.url}")`); applyBg(); redraw(); }
+  }
+  if (s.nav === 'background') {
+    const loaded = await Promise.all(pics.filter((p) => thumbs.get(p.id)?.at !== p.at).map((p) => fetchPic(p.id, p.at)));
+    if (loaded.some(Boolean)) redraw();
+  }
 }
 
 export function pickBg(k) {
-  if (k === 'own' && (!own || root.dataset.bg === 'own')) { picker.click(); return null; }
+  if (k === 'own') { picker.click(); return null; }
   s.snap.background = k;
   applyBg();
   return send('settings', 'POST', { background: k });
 }
+export function usePic(id) {
+  s.snap.background = 'own';
+  s.snap.pictureId = id;
+  const p = (s.snap.pictures || []).find((x) => x.id === id);
+  if (p) s.snap.picture = p.at;
+  loadOwn();
+  return send('settings', 'POST', { pictureId: id });
+}
+export const delPic = (id) => send('settings', 'POST', { removePicture: id });
 export function setTone(tone) {
   s.snap.tone = tone;
   applyBg();
   return send('settings', 'POST', { tone });
 }
+
+// Cropper: normalized center (x, y) in [0, 1] + zoom >= 1 + aspect ratio ('win', '16:9', '4:3', 'orig').
+const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
+export function cropRatio(c = s.crop) {
+  if (!c) return 16 / 10;
+  if (c.aspect === '16:9') return 16 / 9;
+  if (c.aspect === '4:3') return 4 / 3;
+  if (c.aspect === 'orig') return c.w / c.h;
+  return clamp((globalThis.innerWidth || 1080) / (globalThis.innerHeight || 720), 0.6, 2.2);
+}
+export function cropBox(c = s.crop) {
+  const R = cropRatio(c), cropH = c.w / c.h > R ? c.h / c.zoom : (c.w / c.zoom) / R, cropW = cropH * R;
+  const minX = cropW / 2 / c.w, minY = cropH / 2 / c.h;
+  c.x = clamp(c.x, minX, 1 - minX);
+  c.y = clamp(c.y, minY, 1 - minY);
+  return { R, cropW, cropH };
+}
+export function cropImgStyle(c = s.crop) {
+  const { cropW, cropH } = cropBox(c), rw = c.w / cropW, rh = c.h / cropH;
+  return `width:${(rw * 100).toFixed(3)}%;height:${(rh * 100).toFixed(3)}%;left:${((0.5 - c.x * rw) * 100).toFixed(3)}%;top:${((0.5 - c.y * rh) * 100).toFixed(3)}%`;
+}
+function encode(img, sx, sy, sw, sh) {
+  const k = Math.min(1, 2400 / Math.max(sw, sh)), c = Object.assign(document.createElement('canvas'), { width: Math.max(1, Math.round(sw * k)), height: Math.max(1, Math.round(sh * k)) });
+  c.getContext('2d').drawImage(img, sx, sy, sw, sh, 0, 0, c.width, c.height);
+  return c.toDataURL('image/jpeg', 0.88);
+}
+function clearItem(item) { if (item?.revoke && item.url) { URL.revokeObjectURL(item.url); item.url = ''; } }
+function clearQueue(queue) { for (const item of queue || []) clearItem(item); }
+export function closeCrop() { clearQueue(s.crop?.queue); s.crop = null; }
+async function loadQueueItem(queue, start) {
+  let skipped = 0;
+  for (let i = start; i < queue.length; i++) {
+    const item = queue[i];
+    try {
+      const img = await loadImg(item.url);
+      s.crop = { queue, index: i, img, url: item.url, name: item.name, replaceId: item.replaceId || null, w: img.width, h: img.height, aspect: 'win', zoom: 1, x: 0.5, y: 0.5 };
+      if (skipped) s.note = `Skipped ${skipped} unreadable ${skipped === 1 ? 'picture' : 'pictures'}`;
+      openCropScreen();
+      return 'next';
+    } catch { clearItem(item); skipped++; }
+  }
+  clearQueue(queue);
+  s.crop = null;
+  if (skipped) s.note = `Could not read ${skipped === 1 ? 'that picture' : `${skipped} pictures`}`;
+  return 'done';
+}
+export async function editPic(id) {
+  const p = (s.snap?.pictures || []).find((x) => x.id === id);
+  const entry = (thumbs.get(id)?.at === p?.at && thumbs.get(id)) || await fetchPic(id, p?.at || s.snap?.picture);
+  if (!entry) throw new Error('Could not load that picture');
+  closeCrop();
+  if (await loadQueueItem([{ url: entry.url, name: p?.name || 'Picture', revoke: false, replaceId: id }], 0) !== 'next') throw new Error('Could not read that picture');
+}
+export async function saveCrop(all = false) {
+  const c = s.crop;
+  if (!c) return 'done';
+  if (c.img) {
+    const { cropW, cropH } = cropBox(c);
+    const data = encode(c.img, c.x * c.w - cropW / 2, c.y * c.h - cropH / 2, cropW, cropH);
+    await send('settings', 'POST', c.replaceId ? { picture: data, replaceId: c.replaceId } : { picture: data, name: c.name });
+    clearItem(c.queue[c.index]);
+    c.img = null;
+    c.index++;
+  }
+  if (all) {
+    let skipped = 0;
+    while (c.index < c.queue.length) {
+      const item = c.queue[c.index];
+      let img;
+      try { img = await loadImg(item.url); } catch { clearItem(item); c.index++; skipped++; continue; }
+      await send('settings', 'POST', { picture: encode(img, 0, 0, img.width, img.height), name: item.name });
+      clearItem(item);
+      c.index++;
+    }
+    closeCrop();
+    if (skipped) s.note = `Skipped ${skipped} unreadable ${skipped === 1 ? 'picture' : 'pictures'}`;
+    return 'done';
+  }
+  return loadQueueItem(c.queue, c.index);
+}
 picker.onchange = () => {
-  const file = picker.files[0], img = new Image();
+  const files = [...picker.files];
   picker.value = '';
-  if (!file) return;
-  img.onload = () => {
-    const k = Math.min(1, 2400 / Math.max(img.width, img.height)), c = Object.assign(document.createElement('canvas'), { width: Math.round(img.width * k), height: Math.round(img.height * k) });
-    c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
-    URL.revokeObjectURL(img.src);
-    send('settings', 'POST', { picture: c.toDataURL('image/jpeg', 0.86) }).catch((e) => { s.note = e.message; redraw(); });
-  };
-  img.src = URL.createObjectURL(file);
+  if (!files.length) return;
+  closeCrop();
+  const queue = files.map((f) => ({ url: URL.createObjectURL(f), name: f.name.replace(/\.[^.]+$/, ''), revoke: true }));
+  loadQueueItem(queue, 0).then((r) => { if (r === 'done') redraw(); }, (e) => { clearQueue(queue); s.crop = null; s.note = e.message; redraw(); });
 };
 
 // Desktop: cover the window with the picture so the point kept in view lands on DESK, and light it `glow` of the way

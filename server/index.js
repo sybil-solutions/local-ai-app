@@ -1,6 +1,6 @@
 // The server. One port serves the web app, the API in ROUTES below, and a long-polled snapshot of everything on this machine.
-import { createHmac, timingSafeEqual } from 'node:crypto';
-import { existsSync, readFileSync, realpathSync, writeFileSync } from 'node:fs';
+import { createHmac, randomBytes, timingSafeEqual } from 'node:crypto';
+import { copyFileSync, existsSync, mkdirSync, readFileSync, realpathSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { hostname } from 'node:os';
 import { fileURLToPath } from 'node:url';
@@ -13,7 +13,7 @@ import * as speed from './speed.js';
 import { sendStatic } from './static.js';
 import * as update from './update.js';
 import * as usage from './usage.js';
-import { at, config, event, fail, HOST, PORT, saveConfig, sleep } from './util.js';
+import { activePicture, at, config, event, fail, HOST, listPictures, picturePath, PORT, saveConfig, sleep } from './util.js';
 import * as weights from './weights.js';
 
 // Sent with everything. The page may load only what this server serves (plus pictures in a model card), run only its
@@ -99,7 +99,16 @@ async function endpoints() {
 }
 
 const BLOCKS = ['hands', 'models', 'stats', 'usage', 'gpus']; // what Home can show
+function validImage(type, buf) {
+  if (!buf.length || buf.length > 8e6) return false;
+  if (type === 'image/jpeg') return buf[0] === 0xff && buf[1] === 0xd8 && buf[2] === 0xff;
+  if (type === 'image/png') return buf.length >= 8 && buf.subarray(0, 8).equals(Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]));
+  if (type === 'image/webp') return buf.length >= 12 && buf.subarray(0, 4).toString() === 'RIFF' && buf.subarray(8, 12).toString() === 'WEBP';
+  return false;
+}
+function writeAtomic(file, data) { const tmp = `${file}.${process.pid}.tmp`; writeFileSync(tmp, data, { mode: 0o600 }); renameSync(tmp, file); }
 async function saveSettings({ b }) {
+  const drop = [];
   if (typeof b.terminal === 'string') await agents.setTerminal(b.terminal);
   for (const k of ['folder', 'agent']) if (typeof b[k] === 'string') config[k] = b[k];
   if (['clouds', 'fresco', 'own', 'none'].includes(b.background)) config.background = b.background;
@@ -113,10 +122,47 @@ async function saveSettings({ b }) {
   if ('hfToken' in b) weights.saveToken(b.hfToken);
   if (typeof b.picture === 'string') {
     const m = /^data:(image\/(?:jpeg|png|webp));base64,(.+)$/.exec(b.picture) || fail(400, 'Choose a picture');
-    writeFileSync(at('background'), Buffer.from(m[2], 'base64'), { mode: 0o600 });
-    Object.assign(config, { background: 'own', picture: { type: m[1], at: Date.now() } });
+    const data = Buffer.from(m[2], 'base64'), now = Date.now(), pics = listPictures();
+    if (!validImage(m[1], data)) fail(400, 'Choose a valid picture');
+    if (typeof b.replaceId === 'string') {
+      const hit = pics.find((p) => p.id === b.replaceId) || fail(404, 'Picture not found');
+      writeAtomic(picturePath(hit), data);
+      Object.assign(hit, { type: m[1], at: now });
+      if (hit.id === 'legacy') config.picture = { type: m[1], at: now };
+      else if (config.picture?.id === hit.id) config.picture = hit;
+    } else {
+      mkdirSync(at('backgrounds'), { recursive: true, mode: 0o700 });
+      if (config.picture && !config.picture.id && existsSync(at('background'))) {
+        const old = { id: randomBytes(6).toString('hex'), type: config.picture.type, at: config.picture.at || now, name: 'Your picture' };
+        copyFileSync(at('background'), at('backgrounds', old.id));
+        drop.push(at('background'));
+        config.pictures = [old, ...(Array.isArray(config.pictures) ? config.pictures : [])];
+      }
+      const entry = { id: randomBytes(6).toString('hex'), type: m[1], at: now, name: cleanText(b.name, 60) || 'Picture' };
+      writeAtomic(at('backgrounds', entry.id), data);
+      config.pictures = [...(Array.isArray(config.pictures) ? config.pictures : []), entry];
+      while (config.pictures.length > 24) drop.push(picturePath(config.pictures.shift()));
+      Object.assign(config, { background: 'own', picture: entry });
+    }
+  }
+  if (typeof b.pictureId === 'string') {
+    const hit = listPictures().find((p) => p.id === b.pictureId);
+    if (hit) Object.assign(config, { background: 'own', picture: hit.id === 'legacy' ? { type: hit.type, at: hit.at } : hit });
+  }
+  if (typeof b.removePicture === 'string') {
+    const pics = listPictures(), hit = pics.find((p) => p.id === b.removePicture);
+    if (hit) {
+      drop.push(picturePath(hit));
+      if (hit.id !== 'legacy' && Array.isArray(config.pictures)) config.pictures = config.pictures.filter((p) => p.id !== hit.id);
+      if ((config.picture?.id || 'legacy') === hit.id) {
+        const next = pics.find((p) => p.id !== hit.id) || null;
+        config.picture = next ? (next.id === 'legacy' ? { type: next.type, at: next.at } : next) : null;
+        if (!next && config.background === 'own') config.background = 'clouds';
+      }
+    }
   }
   saveConfig();
+  for (const file of drop) if (file) rmSync(file, { force: true });
   return { ok: true };
 }
 
@@ -137,10 +183,11 @@ const ROUTES = compile({
   'POST /api/open': openAgent,
   'POST /api/agents': ({ b }) => agents.change(b.id),
   'POST /api/settings': saveSettings,
-  'GET /api/background': ({ res }) => {
-    if (!config.picture || !existsSync(at('background'))) fail(404, 'No picture yet');
-    res.writeHead(200, { 'content-type': config.picture.type, 'cache-control': 'no-store' });
-    res.end(readFileSync(at('background')));
+  'GET /api/background': ({ q, res }) => {
+    const pics = listPictures(), id = q.get('id'), pic = id ? pics.find((p) => p.id === id) : activePicture(pics);
+    if (!pic) fail(404, 'No picture yet');
+    res.writeHead(200, { 'content-type': pic.type, 'cache-control': 'no-store' });
+    res.end(readFileSync(picturePath(pic)));
   },
   'GET /api/tailscale': async () => { const me = await machines.self(), peers = await machines.peers(); return { peers, stale: machines.peersAreStale(), install: me ? `curl -fsSL http://${me.ip}:${PORT}/install | bash` : null }; },
   'POST /api/tailscale/install': ({ b }) => (typeof b.ip === 'string' ? machines.install({ ip: b.ip, update: b.update === true }) : fail(400, 'Choose a machine')),

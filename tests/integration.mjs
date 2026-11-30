@@ -367,6 +367,26 @@ try {
     check('and leaves a copy that updates itself alone', cloned.status === 3 && /updates itself/.test(cloned.stdout), `status ${cloned.status} ${cloned.stdout}`);
   }
   check('settings reject an unknown background', (await api('/api/settings', { method: 'POST', body: { background: '../x' } })).status === 200 && (await state()).background !== '../x');
+  const px = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8/5+hHgAHggJ/PchI7wAAAABJRU5ErkJggg==';
+  await api('/api/settings', { method: 'POST', body: { picture: px, name: 'First' } });
+  await api('/api/settings', { method: 'POST', body: { picture: px, name: 'Second' } });
+  const two = await state();
+  check('multiple pictures are saved, listed, and switched', two.background === 'own' && two.pictures.length === 2 && two.pictureId === two.pictures[1].id, JSON.stringify(two.pictures));
+  const [p1, p2] = two.pictures;
+  await api('/api/settings', { method: 'POST', body: { pictureId: p1.id } });
+  check('switching to an earlier uploaded picture selects it', (await state()).pictureId === p1.id);
+  const badPic = await fetch(`http://127.0.0.1:${PORT}/api/background?id=../../config.json`, { headers: { authorization: `Bearer ${key()}` } });
+  check('background endpoint refuses unknown picture ids', badPic.status === 404);
+  const okPic = await fetch(`http://127.0.0.1:${PORT}/api/background?id=${p2.id}`, { headers: { authorization: `Bearer ${key()}` } });
+  check('background endpoint serves a picture by id', okPic.status === 200 && okPic.headers.get('content-type') === 'image/png');
+  const badData = await api('/api/settings', { method: 'POST', body: { picture: 'data:image/png;base64,AAAA', replaceId: p1.id } });
+  check('invalid image bytes are rejected without replacing the picture', badData.status === 400);
+  await api('/api/settings', { method: 'POST', body: { picture: px, replaceId: p1.id } });
+  check('replacing a picture updates it in place without duplicating', (await state()).pictures.length === 2 && (await state()).pictures.find((p) => p.id === p1.id).at >= p1.at);
+  await api('/api/settings', { method: 'POST', body: { removePicture: p1.id } });
+  check('removing the active picture falls back to the remaining one', (await state()).pictures.length === 1 && (await state()).pictureId === p2.id);
+  await api('/api/settings', { method: 'POST', body: { removePicture: p2.id } });
+  check('removing the last picture falls back to clouds', (await state()).pictures.length === 0 && (await state()).background === 'clouds');
 
   // The engine someone else started: found, then its tokens and prefill speed counted.
   const port = outside.address().port;

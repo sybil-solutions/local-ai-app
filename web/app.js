@@ -6,7 +6,7 @@
 //   view.js      drawing a screen into the page, and fitting the window
 //   actions.js   what buttons do and what screens fetch
 import { ACTS, go, jump, LIGHT, LOAD, saveHome } from './actions.js';
-import { applyBg, loadOwn, onChange } from './art.js';
+import { applyBg, cropBox, cropImgStyle, loadOwn, onChange, onCrop } from './art.js';
 import { CTX } from './components/models.js';
 import { GrowthReadout } from './components/usage.js';
 import { NAV } from './desktop.js';
@@ -40,7 +40,8 @@ document.addEventListener('click', async (e) => {
 // Typing. A field keeps what is typed under its data-f name; Edit's slider and arguments go to the draft.
 document.addEventListener('input', (e) => {
   const f = e.target.dataset.f;
-  if (f === 'ctx') { s.draft.ctx = CTX[+e.target.value]; s.draft.touched.add('ctx'); $('[data-ctxlabel]', e.target.parentElement).textContent = `Context ${ctxOf(s.draft.ctx)}`; } else if (f === 'args') s.draft.args = e.target.value; else if (f) s.form[f] = e.target.value;
+  if (f === 'cropzoom' && s.crop) { s.crop.zoom = +e.target.value; const img = $('[data-crop] img'); if (img) img.style.cssText = cropImgStyle(); }
+  else if (f === 'ctx') { s.draft.ctx = CTX[+e.target.value]; s.draft.touched.add('ctx'); $('[data-ctxlabel]', e.target.parentElement).textContent = `Context ${ctxOf(s.draft.ctx)}`; } else if (f === 'args') s.draft.args = e.target.value; else if (f) s.form[f] = e.target.value;
 });
 // A field with data-save is saved when you leave it or choose from it.
 document.addEventListener('change', (e) => {
@@ -59,16 +60,49 @@ document.addEventListener('pointermove', (e) => {
   $('.gcross', chart).setAttribute('x1', x); $('.gcross', chart).setAttribute('x2', x);
   put($('[data-gread]', chart), GrowthReadout(points[i][0], points[i][1]));
 });
-// Home screen order: drag a row by its handle, or focus the handle and use the arrow keys.
-let dragging = null;
+// Home screen order: drag a row by its handle, or focus the handle and use the arrow keys. Also pan/zoom in Crop.
+let dragging = null, panning = null;
 const saveOrder = (list) => saveHome({ order: [...list.querySelectorAll('.hrow')].map((r) => r.dataset.key), on: homeCfg().on }).then(() => render(true));
-document.addEventListener('pointerdown', (e) => { const handle = e.target.closest('.grip'); if (!handle) return; e.preventDefault(); dragging = handle.closest('.hrow'); dragging.classList.add('dragging'); });
+document.addEventListener('pointerdown', (e) => {
+  const box = e.target.closest('[data-crop]');
+  if (box && s.crop) { e.preventDefault(); panning = { box, x: e.clientX, y: e.clientY }; box.setPointerCapture?.(e.pointerId); return; }
+  const handle = e.target.closest('.grip');
+  if (!handle) return;
+  e.preventDefault();
+  dragging = handle.closest('.hrow');
+  dragging.classList.add('dragging');
+});
 document.addEventListener('pointermove', (e) => {
+  if (panning && s.crop) {
+    const r = panning.box.getBoundingClientRect(), { cropW, cropH } = cropBox();
+    s.crop.x -= ((e.clientX - panning.x) / r.width) * (cropW / s.crop.w);
+    s.crop.y -= ((e.clientY - panning.y) / r.height) * (cropH / s.crop.h);
+    panning.x = e.clientX; panning.y = e.clientY;
+    const img = $('img', panning.box);
+    if (img) img.style.cssText = cropImgStyle();
+    return;
+  }
   if (!dragging) return;
   const over = [...dragging.parentElement.querySelectorAll('.hrow')].find((r) => { const box = r.getBoundingClientRect(); return r !== dragging && e.clientY > box.top && e.clientY < box.bottom; });
   if (over) { const box = over.getBoundingClientRect(); dragging.parentElement.insertBefore(dragging, e.clientY < box.top + box.height / 2 ? over : over.nextSibling); }
 });
-for (const type of ['pointerup', 'pointercancel']) document.addEventListener(type, () => { if (!dragging) return; const list = dragging.parentElement; dragging.classList.remove('dragging'); dragging = null; saveOrder(list).catch(say); });
+for (const type of ['pointerup', 'pointercancel']) document.addEventListener(type, () => {
+  panning = null;
+  if (!dragging) return;
+  const list = dragging.parentElement;
+  dragging.classList.remove('dragging');
+  dragging = null;
+  saveOrder(list).catch(say);
+});
+document.addEventListener('wheel', (e) => {
+  const box = e.target.closest('[data-crop]');
+  if (!box || !s.crop) return;
+  e.preventDefault();
+  s.crop.zoom = Math.max(1, Math.min(4, s.crop.zoom * (1 - Math.sign(e.deltaY) * 0.1)));
+  const img = $('img', box), slider = $('[data-f=cropzoom]');
+  if (img) img.style.cssText = cropImgStyle();
+  if (slider) slider.value = s.crop.zoom.toFixed(2);
+}, { passive: false });
 addEventListener('keydown', (e) => {
   const handle = e.target.closest?.('.grip');
   if (handle && /^Arrow(Up|Down)$/.test(e.key)) {
@@ -91,6 +125,7 @@ addEventListener('keydown', (e) => {
 });
 addEventListener('resize', layout);
 onChange(() => render(true));
+onCrop(() => { if (s.nav !== 'crop') go('crop'); render(true); });
 // Screens that show something that changes without the snapshot are fetched again while they are open.
 setInterval(() => { if (s.nav === 'usage') LOAD.usage().catch(() => {}); if (s.nav === 'machines' || s.nav === 'm-install') LOAD.machines(); }, 12000);
 
@@ -109,7 +144,7 @@ async function follow() {
       lost = true;
       if (e.status === 401) s.needKey = true; else s.online = false;
     }
-    try { if (s.snap) { applyBg(); loadOwn(); } render(); } catch (e) { console.error(e); } // a screen that can't draw must not stop the polling
+    try { if (s.snap) { applyBg(); loadOwn().catch(() => {}); } render(); } catch (e) { console.error(e); } // a screen that can't draw must not stop the polling
     if (lost) await sleep(1500);
   }
 }

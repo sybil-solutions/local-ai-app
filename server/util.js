@@ -83,3 +83,12 @@ const configFile = at('config.json');
 export const config = { key: randomBytes(24).toString('hex'), devices: [], folder: homedir(), agent: 'pi', ...readJson(configFile, {}) };
 export const saveConfig = () => writeJson(configFile, config);
 saveConfig();
+
+// Uploaded background pictures: legacy ~/.local-ai/background plus multi-picture files under ~/.local-ai/backgrounds/.
+export const picturePath = (p) => (p?.id === 'legacy' ? at('background') : p?.id && /^[a-f0-9]{12}$/.test(p.id) ? at('backgrounds', p.id) : null);
+export function listPictures() {
+  const list = Array.isArray(config.pictures) ? config.pictures.filter((p) => picturePath(p) && existsSync(picturePath(p))) : [];
+  if (config.picture && !config.picture.id && existsSync(at('background'))) list.unshift({ id: 'legacy', type: config.picture.type, at: config.picture.at, name: 'Your picture' });
+  return list;
+}
+export const activePicture = (pics = listPictures()) => pics.find((p) => p.id === (config.picture?.id || 'legacy')) || pics[0] || null;
