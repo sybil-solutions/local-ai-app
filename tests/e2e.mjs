@@ -87,7 +87,12 @@ const watchdog = setTimeout(() => { console.log('FAIL the end-to-end test took l
 // The window, over the DevTools protocol.
 let ws, sent = 0;
 const waiting = new Map(), problems = [];
-const call = (method, params = {}) => new Promise((done) => { const id = ++sent; waiting.set(id, done); ws.send(JSON.stringify({ id, method, params })); });
+// A question the window does not answer within a minute fails with what was asked, not with the whole test's time running out.
+const call = (method, params = {}) => new Promise((done, failed) => {
+  const id = ++sent, late = setTimeout(() => { waiting.delete(id); failed(new Error(`the window gave no answer in 60 s to ${String(params.expression ?? method).slice(0, 120)}`)); }, 60000);
+  waiting.set(id, (answer) => { clearTimeout(late); waiting.delete(id); done(answer); });
+  ws.send(JSON.stringify({ id, method, params }));
+});
 // Runs an expression in the page and gives back its value.
 async function page(expression) {
   const out = await call('Runtime.evaluate', { expression, awaitPromise: true, returnByValue: true, userGesture: true });
@@ -272,7 +277,11 @@ try {
   await until('the picture to come back', () => page('document.documentElement.dataset.bg === "clouds"'));
   await press('[data-act=fs]');
   await until('the desktop layout again', () => page('document.documentElement.classList.contains("wide")'));
-  await page('document.fullscreenElement ? document.exitFullscreen() : null');
+  // The desktop layout fills the screen; the window is asked to leave it. The answer is not waited for: a Mac takes
+  // its time over both ways, and a window nobody can see is told it has left only when it is next drawn.
+  await sleep(1500);
+  await page('void (document.fullscreenElement && document.exitFullscreen().catch(() => {}))');
+  await until('the window to leave the full screen', () => page('!document.fullscreenElement'), 15000).catch(() => console.log('     (the window was still filling the screen after 15 s)'));
 
   // 9. Stop it.
   await press('[data-act=stop]');
