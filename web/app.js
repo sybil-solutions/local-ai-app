@@ -144,7 +144,7 @@ async function follow() {
       lost = true;
       if (e.status === 401) s.needKey = true; else s.online = false;
     }
-    try { if (s.snap) { applyBg(); loadOwn().catch(() => {}); } render(); } catch (e) { console.error(e); } // a screen that can't draw must not stop the polling
+    try { applyBg(); if (s.snap) loadOwn().catch(() => {}); render(); } catch (e) { console.error(e); } // a screen that can't draw must not stop the polling
     if (lost) await sleep(1500);
   }
 }

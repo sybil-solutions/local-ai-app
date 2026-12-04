@@ -153,10 +153,16 @@ try {
   const mine = (await state(PORT, 'here')).runs.find((r) => r.recipe === 'e2e/fast');
   check('the model starts and Home shows it running', mine?.phase === 'ready' && /Swift One/.test(await text('.cin .nname')));
   check('the top bar shows it live', /tok\/s/.test(await text('.nlive')));
+  // The top bar's three parts keep to their own room, however long the running model's name is.
+  const crowded = await page(`(() => { const box = (e) => e.getBoundingClientRect(), parts = [...document.querySelectorAll('.nav > *')].filter((e) => e.getClientRects().length).map(box); return parts.filter((a, i) => parts.some((b, j) => j > i && Math.min(a.right, b.right) - Math.max(a.left, b.left) > 1)).length; })()`);
+  check('nothing in the top bar runs into anything else', crowded === 0, `${crowded} parts overlap`);
   // The picture behind Home is lit while a model runs: all of it at once, with no shape that grows or shrinks over it.
   const light = () => page('(() => { const c = getComputedStyle(document.querySelector("#art .color")); return c.opacity + " " + c.maskImage; })()');
   const lit = await until('the picture to light', async () => (await light()) === '1 none', 5000).then(() => true, () => false);
   check('the picture is lit as a whole while a model runs', lit, await light());
+  // It is in view only once it has been read and a screen drawn with it, so a window never opens on another picture or a darker one.
+  const inView = () => page('document.documentElement.dataset.pic + " " + getComputedStyle(document.querySelector("#art")).opacity');
+  check('the picture is in view', await until('the picture to be in view', async () => (await inView()) === 'on 1', 5000).then(() => true, () => false), await inView());
   check('Home shows its live numbers', /Decode tok\/s/.test(await text('.cin .stats')));
 
   // 3. Open an agent on it. With no terminal to open, the app hands over the command, which names the exact model.
@@ -204,6 +210,9 @@ try {
   await press('[data-nav=home]');
   const widgets = await shows('Home\'s widgets', '#ui .cwid', /GPUs/, 10000);
   check('switching a block on shows its data on Home', /Usage/.test(widgets) && /GPU 0/.test(widgets) && /GPU 1/.test(widgets), widgets);
+  // Side by side the widgets are one height, under the top bar and over Home's strip.
+  const placed = JSON.parse(await page(`(() => { const box = (s) => [...document.querySelectorAll(s)].map((e) => e.getBoundingClientRect()), w = box('#ui .cwid .widget'), bar = box('.nav')[0], strip = box('.cin')[0]; return JSON.stringify({ n: w.length, tops: new Set(w.map((b) => Math.round(b.top))).size, bottoms: new Set(w.map((b) => Math.round(b.bottom))).size, clear: w.every((b) => b.top >= bar.bottom && b.bottom <= strip.top) }); })()`));
+  check('Home\'s widgets line up, clear of the top bar and the strip', placed.n === 2 && placed.tops === 1 && placed.bottoms === 1 && placed.clear, JSON.stringify(placed));
   await press('[data-nav=home-edit]');
   await press('[data-nav=background]');
   await press('[data-act=bg][data-bg=fresco]');
