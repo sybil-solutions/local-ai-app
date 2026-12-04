@@ -114,9 +114,17 @@ function shortOf(launch) {
 export const blocked = (id) => problemWith(find(id), { trusted: isLocal(id) }) || shortOf(find(id).launch);
 // The same need held against what is free at this moment, when the recipe is about to start. `host_ram_gb` is free
 // memory the engine takes beside the GPUs; started without it, the engine loads for minutes and is then killed when
-// the machine runs out. On Linux free means MemAvailable: what a new program can be given without swapping.
+// the machine runs out. On Linux free means MemAvailable: what a new program can be given without swapping. On a Mac
+// it is read from vm_stat: the pages nothing holds plus the ones kept only as a cache (inactive and speculative).
+// `os.freemem()` there leaves the inactive ones out, which on a Mac that has been up for a while is most of them.
+export function macFree(text) {
+  const page = +(/page size of (\d+)/.exec(text)?.[1] || 0), pages = (key) => +(new RegExp(`^Pages ${key}:\\s+(\\d+)`, 'm').exec(text)?.[1] ?? NaN);
+  const free = (pages('free') + pages('inactive') + pages('speculative')) * page;
+  return page && Number.isFinite(free) ? free / GB : null;
+}
 function freeGb() {
   try { const m = /^MemAvailable:\s+(\d+) kB/m.exec(readFileSync('/proc/meminfo', 'utf8')); if (m) return +m[1] / 2 ** 20; } catch { /* not Linux */ }
+  if (process.platform === 'darwin') try { const gb = macFree(execFileSync('vm_stat', { encoding: 'utf8', timeout: 4000 })); if (gb !== null) return gb; } catch { /* no vm_stat: the lower number below */ }
   return freemem() / GB;
 }
 export function shortNow(id) {

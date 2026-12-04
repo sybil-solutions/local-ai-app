@@ -37,10 +37,11 @@ const failures = [];
 const check = (name, ok, detail = '') => { console.log(`${ok ? 'ok  ' : 'FAIL'} ${name}${ok || !detail ? '' : ` (${detail})`}`); if (!ok) failures.push(name); };
 const until = async (what, fn, ms) => {
   const end = Date.now() + ms;
+  let why = ''; // what the last look said was wrong, if it said anything: a wait that runs out says that too
   for (;;) {
-    const v = await fn().catch(() => null);
+    const v = await fn().catch((e) => { why = e.message; return null; });
     if (v) return v;
-    if (Date.now() > end) throw new Error(`timed out after ${ms / 1000}s waiting for ${what}`);
+    if (Date.now() > end) throw new Error(`timed out after ${ms / 1000}s waiting for ${what}${why ? `: ${why}` : ''}`);
     await sleep(500);
   }
 };
@@ -244,6 +245,8 @@ async function api(path, { method = 'GET', body, auth = true } = {}) {
   return { status: res.status, json: await res.json().catch(() => null) };
 }
 const state = async () => (await api('/api/state')).json;
+// Starts a recipe and gives the run's id. A start that is refused stops the test with the reason, not a minute later with none.
+const begins = async (recipe) => { const r = await api('/api/runs', { method: 'POST', body: { recipe } }); if (!Number.isInteger(r.json?.id)) throw new Error(`${recipe} was not started: ${r.json?.error || r.status}`); return r.json.id; };
 // A raw request, so the Host header and the path go out exactly as written.
 const raw = (path, host) => new Promise((done, failed) => {
   const req = request({ host: '127.0.0.1', port: PORT, path, headers: { host: host || `127.0.0.1:${PORT}` } }, (res) => { let b = ''; res.on('data', (c) => { b += c; }); res.on('end', () => done({ status: res.statusCode, body: b, headers: res.headers })); });
@@ -657,7 +660,7 @@ try {
   check('stops the container run', (await api(`/api/runs/${cid}`, { method: 'DELETE' })).status === 200);
   check('the container is gone', !alive(made.pid) && !readdirSync(FAKE_DOCKER).includes(`local-ai-${cid}.json`));
   // A container that dies on its own is a failed run with its reason, not a vanished one.
-  const second = (await api('/api/runs', { method: 'POST', body: { recipe: DOCKED } })).json.id;
+  const second = await begins(DOCKED);
   await until('the second container to be ready', async () => (await state()).runs.find((x) => x.id === second)?.phase === 'ready', 60000);
   process.kill(JSON.parse(readFileSync(join(FAKE_DOCKER, `local-ai-${second}.json`), 'utf8')).pid, 'SIGKILL');
   const dead = await until('the dead container to be noticed', async () => { const r = (await state()).runs.find((x) => x.id === second); return r?.phase === 'failed' && r; }, 30000);
@@ -668,7 +671,7 @@ try {
   // published, so the recipe is shown as ready, is checked against the published checksums once, and runs from there.
   const ready = (id) => nv.groups.flatMap((g) => g.recipes).find((r) => r.id === id)?.ready;
   check('weights already on this machine count as on disk', ready(NOTED) === true && ready(DOCKED) === true);
-  const kept = (await api('/api/runs', { method: 'POST', body: { recipe: NOTED } })).json.id;
+  const kept = await begins(NOTED);
   await until('the recipe with weights already here to be ready', async () => { const r = (await state()).runs.find((x) => x.id === kept); if (r?.phase === 'failed') throw new Error(r.error); return r?.phase === 'ready'; }, 60000);
   const keptRun = JSON.parse(readFileSync(join(FAKE_DOCKER, `local-ai-${kept}.json`), 'utf8')), keptOpt = (name) => keptRun.options.filter((o) => o[0] === name).map((o) => o[1]);
   check('they are used where they are, read-only, and nothing is downloaded', keptOpt('--volume').join() === `${join(HAVE, 'kept')}:/models:ro` && !downloads.some((d) => d.startsWith('kept/')) && !existsSync(join(HOME, 'models', `kept-${REV.slice(0, 8)}`)), `${keptOpt('--volume')} ${downloads}`);
@@ -676,7 +679,7 @@ try {
   check('a recipe\'s typed resources reach Docker: locked memory and a memory limit, and still no new privileges', keptOpt('--cap-add').join() === 'IPC_LOCK' && keptOpt('--ulimit').includes('memlock=-1:-1') && keptOpt('--memory').join() === String(2 ** 33) && keptOpt('--memory-swap').join() === String(2 ** 33) && keptOpt('--security-opt').join() === 'no-new-privileges', JSON.stringify(keptRun.options));
   await api(`/api/runs/${kept}`, { method: 'DELETE' });
   // The repo `changed` is here too, but one file is not the published one: it is left alone and the weights are downloaded.
-  const other = (await api('/api/runs', { method: 'POST', body: { recipe: CHANGED } })).json.id;
+  const other = await begins(CHANGED);
   await until('the recipe whose weights here differ to be ready', async () => { const r = (await state()).runs.find((x) => x.id === other); if (r?.phase === 'failed') throw new Error(r.error); return r?.phase === 'ready'; }, 60000);
   const otherRun = JSON.parse(readFileSync(join(FAKE_DOCKER, `local-ai-${other}.json`), 'utf8')), own = join(HOME, 'models', `changed-${REV.slice(0, 8)}`);
   check('a folder that differs from what was published is not used: the weights are downloaded to the app\'s own folder', otherRun.options.filter((o) => o[0] === '--volume').map((o) => o[1]).join() === `${own}:/models:ro` && downloads.includes('changed/model.safetensors') && readFileSync(join(own, 'model.safetensors'), 'utf8') === published['model.safetensors'], `${downloads}`);
@@ -698,7 +701,7 @@ try {
   const arcGroup = arc.groups.find((g) => g.card === 'smoke-arc');
   check('they are the registry\'s Intel card, with its recipes, smaller Intel cards\' llama.cpp recipes, and none of an NVIDIA card\'s', arcGroup?.gpus.join() === '2,3' && arcGroup.recipes.map((r) => r.id).sort().join() === [ARC, ARC_TOO, ARC_PEER].sort().join() && arc.groups.length === 2, JSON.stringify(arc.groups.map((g) => [g.card, g.gpus, g.recipes.map((r) => r.id)])));
   check('a card another program\'s container holds is not free', arc.free.includes(2) && !arc.free.includes(3) && !arc.gpus[2].busy, JSON.stringify(arc.free));
-  const onArc = (await api('/api/runs', { method: 'POST', body: { recipe: ARC } })).json?.id;
+  const onArc = await begins(ARC);
   await until('the engine on the Intel card to be ready', async () => { const r = (await state()).runs.find((x) => x.id === onArc); if (r?.phase === 'failed') throw new Error(r.error); return r?.phase === 'ready'; }, 60000);
   const arcRun = JSON.parse(readFileSync(join(FAKE_DOCKER, `local-ai-${onArc}.json`), 'utf8')), arcOpt = (name) => arcRun.options.filter((o) => o[0] === name).map((o) => o[1]), links = join(HOME, 'runs', String(onArc), 'by-path');
   check('its engine is given the free card as a device, not by number, and still can gain no privileges', arcOpt('--device').join() === node('renderD128') && !arcOpt('--gpus').length && arcOpt('--security-opt').join() === 'no-new-privileges' && arcOpt('--shm-size').join() === '8g' && arcOpt('--env').includes('ONEAPI_DEVICE_SELECTOR=level_zero:0'), JSON.stringify(arcRun.options));
@@ -706,7 +709,7 @@ try {
   const held = await api('/api/runs', { method: 'POST', body: { recipe: ARC_TOO } });
   check('a second engine is not started on the card that is held', held.status === 409 && /0 free/.test(held.json?.error || ''), JSON.stringify(held));
   await api(`/api/runs/${onArc}`, { method: 'DELETE' });
-  const peerRun = (await api('/api/runs', { method: 'POST', body: { recipe: ARC_PEER } })).json?.id;
+  const peerRun = await begins(ARC_PEER);
   await until('the smaller Intel card\'s llama.cpp recipe to be ready on the larger Intel card', async () => { const r = (await state()).runs.find((x) => x.id === peerRun); if (r?.phase === 'failed') throw new Error(r.error); return r?.phase === 'ready'; }, 60000);
   check('a smaller Intel card\'s llama.cpp recipe starts on the larger Intel card', Number.isInteger(peerRun));
   await api(`/api/runs/${peerRun}`, { method: 'DELETE' });
