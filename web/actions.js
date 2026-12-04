@@ -85,7 +85,7 @@ const FLAGS = { ctx: ['--max-model-len', '--context-length', '--ctx-size', '-c']
 
 // Actions that only change what the page shows, or save a switch. They never wait for one another, so two switches
 // pressed quickly both count. Every other action is one at a time: a second press while it runs is ignored.
-export const LIGHT = new Set(['pick', 'expand', 'model', 'toggle', 'tone', 'span', 'period', 'draft', 'dismiss', 'appauto', 'copy', 'cropaspect']);
+export const LIGHT = new Set(['pick', 'expand', 'model', 'toggle', 'tone', 'span', 'period', 'draft', 'dismiss', 'appauto', 'usagereport', 'copy', 'cropaspect']);
 // Each gets the button's data-* values and the button. Returning 'keep' leaves the screen as it is (no redraw), and
 // 'stay' says the action opened a screen itself, so the button's own data-go is not followed.
 export const ACTS = {
@@ -177,6 +177,7 @@ export const ACTS = {
   span: (d) => { s.span = d.v; },
   period: (d) => { s.period = d.v; },
   appauto: () => send('settings', 'POST', { autoUpdate: !s.snap.app.auto }),
+  usagereport: () => send('settings', 'POST', { usageReporting: !s.snap.reporting?.configured }),
   appdownload: () => send('app/download'),
   appupdate: () => send('app/update'),
   appcheck: () => send('app/check'),

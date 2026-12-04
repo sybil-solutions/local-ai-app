@@ -7,6 +7,7 @@ import * as engine from './engine.js';
 import * as machines from './machines.js';
 import { showRuns } from './omarchy.js';
 import * as recipes from './recipes.js';
+import * as telemetry from './telemetry.js';
 import * as update from './update.js';
 import * as usage from './usage.js';
 import { activePicture, config, listPictures } from './util.js';
@@ -27,7 +28,7 @@ export async function publish() {
     usage: usage.view(), catalog: recipes.registry(), last: config.last || null, devices: machines.views(),
     agents: list, agent: (list.find((a) => a.id === config.agent && a.installed) || list.find((a) => a.installed))?.id || config.agent, folder: config.folder, ...term,
     home: config.home || null, background: config.background || 'clouds', tone: config.tone || null,
-    picture: active?.at || null, pictureId: active?.id || null, pictures: pics.map(({ id, at: ts, name }) => ({ id, at: ts, name })), app: update.view(), hfToken: weights.tokenHint(),
+    picture: active?.at || null, pictureId: active?.id || null, pictures: pics.map(({ id, at: ts, name }) => ({ id, at: ts, name })), app: update.view(), hfToken: weights.tokenHint(), reporting: telemetry.view(),
   };
   showRuns(state.runs); // Omarchy's Agents panel, where there is one
   const text = JSON.stringify(state);

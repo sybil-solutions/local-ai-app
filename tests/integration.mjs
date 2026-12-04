@@ -159,6 +159,13 @@ if (APPLE) {
   catalog.recipes[TAMPERED] = { card: 'smoke-chip', model: 'tampered-1', engine: 'mlx', launch: launch(`${script}\nimport os  # changed after it was hashed\n`), proof: [{ tps: 10 }] };
 }
 const registry = await serve(() => [200, catalog]);
+// The public usage collector's stand-in: it records exactly what the app would send, with no Cloudflare or real user
+// data involved. Delivery is driven through the authenticated send-now route rather than by racing the daily timer.
+const appReports = [];
+const appUsage = await serve((req, body) => {
+  if (req.method === 'POST' && req.url === '/v1/local-ai-app/report') { appReports.push(JSON.parse(body)); return [204, '', 'text/plain']; }
+  return [404, { error: 'not found' }];
+});
 // A proxy in front of cloud models: answers /v1/models with several, has no engine counters. Not a model running here.
 const proxy = await serve((req) => (req.url === '/v1/models' ? [200, { data: [{ id: 'cloud-a' }, { id: 'cloud-b' }] }] : [404, { error: 'not found' }]));
 // Local Studio's gateway in front of an engine with no counters: its /metrics has only its own numbers, and it keeps
@@ -217,6 +224,7 @@ function startServer({ nvidia = false, arc = false } = {}) {
   server = spawn(process.execPath, [join(ROOT, 'server', 'index.js')], { cwd: ROOT, env: { ...process.env, PI_CODING_AGENT_DIR: join(HOME, 'pi'), LOCAL_AI_HOME: HOME, LOCAL_AI_PORT: String(PORT), LOCAL_AI_SHARE: '0', LOCAL_AI_TERMINAL: 'none', LOCAL_AI_STAND_INS: '1', HF_HOME: join(HOME, 'hf'), LOCAL_STUDIO_PORT: String(STUDIO_PORT || 1),
     HF_ENDPOINT: `http://127.0.0.1:${hf.address().port}`, LOCAL_AI_MODELS: `${join(HOME, 'models')}:${HAVE}`, // downloads go to the first folder; the second holds weights already here
     LOCAL_AI_REGISTRY: `http://127.0.0.1:${registry.address().port}/catalog.json`,
+    LOCAL_AI_USAGE_URL: `http://127.0.0.1:${appUsage.address().port}/v1/local-ai-app/report`, LOCAL_AI_TELEMETRY_INITIAL_MS: '3600000',
     PATH: `${nvidia ? `${join(ROOT, 'tests', 'stand-ins', 'bin')}:` : ''}${AGENT_BIN}:${process.env.PATH}`,
     ...(nvidia ? { LOCAL_AI_GPU: 'nvidia', FAKE_DOCKER_DIR: FAKE_DOCKER } : {}), ...(arc ? { FAKE_LSPCI: join(HOME, 'lspci.txt') } : {}) }, stdio: ['ignore', 'pipe', 'pipe'] });
   server.stdout.on('data', (b) => { log += b; });
@@ -254,7 +262,7 @@ async function cleanup() {
   for (const dir of [FAKE_DOCKER, THERE_DOCKER]) { try { for (const f of readdirSync(dir).filter((x) => x.endsWith('.json'))) pids.push(JSON.parse(readFileSync(join(dir, f), 'utf8')).pid); } catch { /* the Docker path never ran */ } }
   try { pids = pids.concat(Object.values(JSON.parse(readFileSync(join(HOME, 'hosts.json'), 'utf8'))).map((h) => h.pid)); } catch { /* none started */ }
   for (const pid of pids) if (pid && alive(pid)) { try { process.kill(-pid, 'SIGKILL'); } catch { /* gone */ } }
-  outside.close(); registry.close(); proxy.close(); studio.close(); twin.close(); hf.close(); if (controller) controller.kill();
+  outside.close(); registry.close(); appUsage.close(); proxy.close(); studio.close(); twin.close(); hf.close(); if (controller) controller.kill();
   writeFileSync(logFile, log);
   if (failures.length) console.log(`\n--- server log (last 60 lines) ---\n${log.trim().split('\n').slice(-60).join('\n')}`);
   rmSync(HOME, { recursive: true, force: true });
@@ -602,11 +610,21 @@ try {
   // says its name, while it loads. Once the model is ready it is the one shown, once.
   const front = await serve((req) => (req.url === '/v1/models' ? [200, { data: [{ id: 'fake-engine', owned_by: 'local-ai-tests' }] }] : req.url === '/metrics' ? [200, 'local_studio_uptime_seconds 1', 'text/plain'] : [404, { error: 'not found' }]));
   const fronted = await until('the proxy to be found', async () => (await state()).runs.find((r) => r.id === front.address().port), 45000).catch(() => null);
+  check('anonymous usage reporting is off by default and has sent nothing', appReports.length === 0 && (await state()).reporting?.enabled === false);
+  await api('/api/settings', { method: 'POST', body: { usageReporting: true } });
   const begun = await api('/api/runs', { method: 'POST', body: { recipe: DOCKED } });
   check('starts the container recipe', Number.isInteger(begun.json?.id), JSON.stringify(begun));
   const cid = begun.json.id;
   const up = await until('the container to be ready', async () => { const r = (await state()).runs.find((x) => x.id === cid); if (r?.phase === 'failed') throw new Error(r.error); return r?.phase === 'ready' && r; }, 60000);
   check('the container run is ready and serves its model', up.served === 'fake-engine' && !up.host && !up.external);
+  const sentReport = await api('/api/telemetry/report', { method: 'POST' });
+  const appReport = appReports.at(-1);
+  check('a consented report carries only coarse anonymous usage, with a one-time batch id', sentReport.json?.sent === true && appReports.length === 1 && /^[0-9a-f]{32}$/.test(appReport?.report || '')
+    && appReport.schema === 1 && appReport.running >= 1 && appReport.launched === true && appReport.actions.started === 1
+    && !['id', 'install_id', 'model', 'agent', 'folder', 'hardware', 'hw', 'tokens', 'machine', 'hostname', 'tailscale'].some((k) => k in appReport), JSON.stringify(appReport));
+  await api('/api/settings', { method: 'POST', body: { usageReporting: false } });
+  const afterOptOut = appReports.length, refusedReport = await api('/api/telemetry/report', { method: 'POST' });
+  check('turning reporting off stops delivery', (await state()).reporting?.enabled === false && refusedReport.json?.sent === false && appReports.length === afterOptOut);
   const once = await until('the proxy to give way to the model', async () => !(await state()).runs.some((r) => r.id === front.address().port), 10000).catch(() => false);
   check('a proxy in front of a model Local AI started, found while it loaded, gives way to it once it is ready', !!fronted && once, fronted ? 'still shown' : 'the proxy was never found');
   front.close();

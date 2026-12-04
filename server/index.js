@@ -11,6 +11,7 @@ import * as recipes from './recipes.js';
 import { answer, publish, rememberTarget, sized } from './snapshot.js';
 import * as speed from './speed.js';
 import { sendStatic } from './static.js';
+import * as telemetry from './telemetry.js';
 import * as update from './update.js';
 import * as usage from './usage.js';
 import { activePicture, at, config, event, fail, HOST, listPictures, picturePath, PORT, saveConfig, sleep } from './util.js';
@@ -79,7 +80,9 @@ async function openAgent({ b }) {
     let target = all.find((t) => t.url === clean.url && t.model === clean.model);
     if (!target) { target = rememberTarget(clean); all = await sized(); target = all.find((t) => t.key === target.key) || target; }
     agents.syncPi(all);
-    return agents.open(b.agent, target, folder, all);
+    const out = await agents.open(b.agent, target, folder, all);
+    if (out?.opened) telemetry.record('opened');
+    return out;
   }
   const all = await sized(), target = all.find((t) => String(t.deviceIndex) === String(b.device) && t.id === b.port);
   if (!target) {
@@ -89,7 +92,9 @@ async function openAgent({ b }) {
   }
   agents.syncPi(all);
   if (target.deviceIndex === 'self') engine.cancelMeasure(target.id);
-  return agents.open(b.agent, target, folder, all);
+  const out = await agents.open(b.agent, target, folder, all);
+  if (out?.opened) telemetry.record('opened');
+  return out;
 }
 
 async function endpoints() {
@@ -119,6 +124,7 @@ async function saveSettings({ b }) {
     config.home = { order: [...order, ...BLOCKS.filter((k) => !order.includes(k))], on: BLOCKS.filter((k) => b.home.on.includes(k)) };
   }
   if (typeof b.autoUpdate === 'boolean') { const on = b.autoUpdate && !config.autoUpdate; config.autoUpdate = b.autoUpdate; if (on) setTimeout(update.check, 0); } // switched on: an update already out starts now
+  if (typeof b.usageReporting === 'boolean') telemetry.configure(b.usageReporting);
   if ('hfToken' in b) weights.saveToken(b.hfToken);
   if (typeof b.picture === 'string') {
     const m = /^data:(image\/(?:jpeg|png|webp));base64,(.+)$/.exec(b.picture) || fail(400, 'Choose a picture');
@@ -183,6 +189,9 @@ const ROUTES = compile({
   'POST /api/open': openAgent,
   'POST /api/agents': ({ b }) => agents.change(b.id),
   'POST /api/settings': saveSettings,
+  // Only a copy under test may ask for a report now. Everywhere else the app's own clock is the one sender, so
+  // "about once a day" holds whoever has this machine's key.
+  ...(process.env.LOCAL_AI_STAND_INS === '1' ? { 'POST /api/telemetry/report': async () => ({ sent: await telemetry.reportNow() }) } : {}),
   'GET /api/background': ({ q, res }) => {
     const pics = listPictures(), id = q.get('id'), pic = id ? pics.find((p) => p.id === id) : activePicture(pics);
     if (!pic) fail(404, 'No picture yet');
@@ -298,14 +307,15 @@ export async function start() {
   await share();
   await engine.tick();
   await publish();
+  telemetry.start(() => ({ running: engine.listRuns().filter((r) => r.phase === 'ready').length }));
   every(2000, async () => { await engine.tick(); await publish(); });
   every(3000, async () => agents.syncPi(await sized()));
   every(30000, async () => { usage.flush(); await share(); });
   every(3600e3, recipes.refresh);
   every(4 * 3600e3, update.check);
-  for (const sig of ['SIGINT', 'SIGTERM']) process.once(sig, () => { usage.flush(); process.exit(0); });
+  for (const sig of ['SIGINT', 'SIGTERM']) process.once(sig, () => { telemetry.stop(); usage.flush(); process.exit(0); });
   event('info', 'server.started', { host: HOST, port: PORT });
-  return { server, url: `http://127.0.0.1:${PORT}`, key: config.key, stop: usage.flush };
+  return { server, url: `http://127.0.0.1:${PORT}`, key: config.key, stop: () => { telemetry.stop(); usage.flush(); } };
 }
 
 // Started as a program (not imported by the desktop app). Compared as real paths: the one it was started by may go through a link.

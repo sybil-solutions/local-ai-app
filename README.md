@@ -103,6 +103,7 @@ server/
   weights.js    Hugging Face downloads and the mounts that put them in a container
   meter.js      the front port of a host run: passes requests to the engine and counts their tokens
   usage.js      tokens served, from each engine's own counters; who is calling
+  telemetry.js  optional anonymous daily reports; off unless enabled in Settings
   recipes.js    the registry catalog, your own recipes, the three picks per GPU, model cards
   speed.js      measured tokens per second and load times
   agents.js     coding agents: find, open on a model, install, update
@@ -162,7 +163,7 @@ Every route is one line in `ROUTES` in `server/index.js`. All of them need `Auth
 | `GET /api/endpoints` | Each running model's addresses and APIs, the key, today's callers. | `index.js` `endpoints` |
 | `POST /api/open` `{ agent, device, port, folder?, on?, target? }` | Open an agent on a running model. Runs on this computer by default; `on` forwards to a connected machine (with `target` when inference is on a different machine). | `agents.open` |
 | `POST /api/agents` `{ id }` | Install an agent, or update it. | `agents.change` |
-| `POST /api/settings` `{ folder?, agent?, terminal?, home?, background?, picture?, autoUpdate?, hfToken? }` | Save settings. | `index.js` `saveSettings` |
+| `POST /api/settings` `{ folder?, agent?, terminal?, home?, background?, picture?, autoUpdate?, usageReporting?, hfToken? }` | Save settings. | `index.js` `saveSettings` |
 | `GET /api/background` | Your own background picture. | `index.js` |
 | `GET /api/tailscale` | Your other Tailscale computers and the command that installs Local AI on one. | `machines.peers` |
 | `POST /api/tailscale/install` `{ ip, update? }` | Install Local AI on one of your Tailscale machines, over SSH from this one. A copy that updates itself is never touched, and one already running is replaced only with `update`. | `machines.install` |
@@ -196,7 +197,8 @@ Every route is one line in `ROUTES` in `server/index.js`. All of them need `Auth
   terminals: [{ id, name }], terminal,                         // terminals installed here, and the one Open uses
   home: { order, on } | null, background, tone, picture,       // background: clouds · fresco · own · none; tone: gray · color, or null for the default
   app: { version, started, latest, notes, phase, error, can, auto },
-  hfToken }                                                    // the saved token's last four characters, or null
+  hfToken,                                                     // the saved token's last four characters, or null
+  reporting }                                                  // anonymous reporting: configured, enabled, blocked, delivery state
 
 Recipe = { id, name, local, host, approve,                    // approve: what to send to allow a host recipe, or null when there is nothing to allow
            why,                                                // only in `blocked`: the reason the app will not start it
@@ -222,6 +224,7 @@ Run    = { id,            // the port it serves on
 | `catalog.json` | The registry as last fetched. |
 | `recipes.json` | Your own recipes, by id. They override the registry's. |
 | `usage.json` | Tokens per day and per hour, by model. |
+| `telemetry.json` | One-time pending report batches and delivery state, only after anonymous reporting is enabled. |
 | `speeds.json`, `loads.json` | Measured speed and load time per recipe. |
 | `found.json` | Weights found in a folder of your own and checked against their pinned commit: where, and when. |
 | `events.jsonl` | Everything that happened, one JSON line each. |
@@ -240,6 +243,7 @@ Run    = { id,            // the port it serves on
 | `tailscale` | `status --json` (this machine and yours), `whois --json` (who is asking). |
 | Hugging Face | Weights, and model cards. The token is read from `HF_TOKEN` or the HF cache's `token` file. |
 | npm registry | The newest version of each agent. |
+| `usage.sybilsolutions.ai` | Optional anonymous aggregate reports, only after **Settings → Usage reporting** is enabled. No token counts or user content. |
 | An agent | Opened in a terminal with its own config folder, so it stays signed in: the model is passed in environment variables or flags for that run only. Pi and Oh My Pi get it from an extension (`-e agents/local-ai.js`) that registers each running model as a provider. On a Mac the terminal is the first installed of Ghostty, iTerm, kitty, WezTerm, Alacritty, Terminal, or the one chosen under Agents; Warp can't be started on a script. |
 | T3 Code | A desktop app that runs Pi itself and keeps a model for every thread. Open places the same extension in Pi's `extensions/` folder (once), then starts a thread on the model by its exact name: `t3 thread start <folder> … --provider pi --model la-<machine>-<port>/<model>` (the folder is added as a project first if T3 Code has not seen it). Nothing is left to "Pi default". A thread has to begin with a message, so it begins by asking the model to say it is ready; the answer shows the thread is on the model. Then `t3 app <folder>` brings the app forward. |
 | DeepSeek Harness | A desktop app with its own model list (`~/.dsh/profiles/web/cordis.patch.yml`, reloaded as it changes) and key store. Open writes the running models into that list, each as a provider named as Pi's are (`la-<machine>-<port>`), makes the one opened the model new conversations start on, and adds one key name (`LOCAL_AI_API_KEY`) to `~/.dsh/.credentials.yaml`, since the Harness asks every provider for a key. Only those three places are edited, as text; your own providers and keys are left byte for byte (`server/dsh.js`), and the settings as they were are kept in `cordis.patch.yml.before-local-ai`. Models that are no longer running are taken out again the next time you open it from here. |
@@ -263,6 +267,23 @@ What the app defends, and against whom:
 
 What it does not defend: an engine in a container has no key and no such door, so anything that can reach its port can use the model (keep the server on loopback or a private network such as Tailscale); any program of yours that answers like an OpenAI server on loopback is shown as a model; the registry is fetched over HTTPS but is not signed (a recipe must still be pinned, and a host recipe allowed); a copy cloned from this repository updates with `git pull` over HTTPS, also unsigned, while an installed copy checks a signed list of release files first.
 
+## Anonymous usage reporting
+
+Reporting is **off by default** and lives only under **Settings → Usage reporting**. There is no install-time or first-run prompt. Nothing is sent before the user turns it on, and activity from before opt-in is not backfilled. The Settings screen explains the fields and shows an example report beside the toggle.
+
+An opted-in app sends one report about once a day, with jitter, to `https://usage.sybilsolutions.ai/v1/local-ai-app/report`:
+
+```json
+{"schema": 1, "report": "fresh one-time 32 hex id", "version": "0.7.15", "os": "linux", "running": 1,
+ "launched": true, "actions": {"started": 1, "failed": 0, "opened": 1, "downloaded": 0}}
+```
+
+There is **no installation ID**. Each report has a new cryptographically random batch ID used only to make a retry idempotent; reports cannot be chained by an identifier. A batch's counters are frozen before the first attempt, later activity goes into a separate batch, and successful acknowledgement is required before clearing it. Nothing can ask for a report sooner: the app's own clock is the only sender (the tests alone have a route that sends one at once).
+
+Only app version, broad OS (`linux`, `darwin`, or `win32`), running-model count, whether a model has run while reporting is enabled, and aggregate model starts, failed starts, successful agent opens, and completed new model-weight downloads are included. No prompts, conversations, model or agent names, token counts, hardware details, files, folders, projects, machine or Tailscale details, or credentials are included. The app's local token Usage page remains entirely separate and local.
+
+Turning the toggle off aborts an in-flight request, clears pending batches and the local reporting state, and stops future reports. `DO_NOT_TRACK=1` in the server environment forces reporting off regardless of the stored toggle. Cloudflare processes the network address to deliver a request and enforce a short-lived rate limit; the usage Worker stores no IP address, user agent, or other header. Individual report rows expire after **35 days**. Only aggregate totals are public at `https://usage.sybilsolutions.ai/v1/local-ai-app/stats`; public version or OS cohorts with fewer than five reports are folded into `Other`. Reports are unauthenticated, so aggregate numbers are approximate product signals, not unique people, billing data, or statistics fit for payouts.
+
 ## Working on it
 
 ```
@@ -270,6 +291,7 @@ npm ci && npm run check                    # everything below, in order
 npm run lint                               # mistakes that break at runtime: undefined names, leftovers
 npm run screens                            # every screen drawn for every state, with hostile text in every field
 npm run fuzz                               # hostile input against everything that decides what is safe
+npm run test:telemetry                     # anonymous payload, default-off, retry, opt-out and DNT checks
 npm run test:integration                   # the real server against stand-in engines, Docker and a second machine
 npm run test:e2e                           # the real desktop app, driven through its window
 npm run release:mac                        # the signed, notarized DMG (needs a Developer ID and a notarytool profile)
@@ -277,13 +299,14 @@ BUILD_ON=<a Linux machine> npm run release:win   # the Windows installer, built 
 npm run release:public                     # both and the Linux files, as the newest public download once they are checked
 ```
 
-**Tests.** There are no unit tests, on purpose: a function that passes alone says little about an app whose work is other programs. Two kinds of test run the real thing and check what a user would notice.
+**Tests.** There are no general-purpose unit tests, on purpose: a function that passes alone says little about an app whose work is other programs. Focused privacy contract checks accompany tests that run the real thing and check what a user would notice.
 
+- **Telemetry privacy** (`tests/telemetry.mjs`) uses a real local HTTP receiver to test default-off behavior, the exact anonymous payload, fresh one-time batch IDs, frozen retry batches, opt-out clearing and `DO_NOT_TRACK=1`.
 - **Integration** (`tests/integration.mjs`) starts the real server against a fixture registry and stand-ins that answer like the real ones: an engine (`fake_engine.py`), a `docker` and an `nvidia-smi` on `PATH`, and a second Local AI as another machine. It starts, stops and adopts models, reads usage and speed, pairs and follows the second machine, and checks the costs above (how often Docker is asked, that `nvidia-smi` is started once, that an unchanged file is not sent twice). It also checks that a model on the second machine, reached through a port here, is counted there and not here; that every recipe the registry has for the machine's cards is offered or listed with why not, under its setup; that a recipe's typed resources reach Docker; and that weights already on the machine are checked and used where they are, while a folder that differs is left alone. On Apple silicon it also starts a pinned host recipe in its own venv.
 - **End to end** (`tests/e2e.mjs`) starts the desktop app itself (Electron, with its own data folder) and drives its window over the Chrome DevTools Protocol, as a person would: pick a model, start it, open an agent on it, read usage, edit a recipe, rearrange Home, change the background, connect a second machine, stop. It fails on any error the page logs, and on a page that keeps working when nothing is happening.
 - The stand-in engines say what they are (`owned_by: local-ai-tests`), and only a copy under test (`LOCAL_AI_STAND_INS=1`) shows them. Running the tests on a machine never puts a test model on the Home, or its tokens in the usage, of the copy you use there.
 
-Beside them, `tests/screens.mjs` draws every screen in both layouts for every state the server can report (564 renders) and fails if one throws or if any text it was given comes out as markup. `tests/fuzz.mjs` goes after the parts that decide what is safe: every short string of troublemaking characters against the Docker option grammar (exhaustively), random hostile recipes whose `docker run` is read back the way Docker reads it, file names in a download listing, model cards (for markup and for time), what a connected machine may send, the door on a model's port, host recipes, DeepSeek Harness settings, and the running server's paths and API. It is seeded, so a finding can be repeated: `node tests/fuzz.mjs <seed>`.
+Beside them, `tests/screens.mjs` draws every screen in both layouts for every state the server can report and fails if one throws or if any text it was given comes out as markup. `tests/fuzz.mjs` goes after the parts that decide what is safe: every short string of troublemaking characters against the Docker option grammar (exhaustively), random hostile recipes whose `docker run` is read back the way Docker reads it, file names in a download listing, model cards (for markup and for time), what a connected machine may send, the door on a model's port, host recipes, DeepSeek Harness settings, and the running server's paths and API. It is seeded, so a finding can be repeated: `node tests/fuzz.mjs <seed>`.
 
 CI (`.github/workflows/`) runs all of it on Linux on every push and pull request (the end-to-end test under `xvfb`), the integration and end-to-end tests on macOS when `server/`, `electron/` or `tests/` change (macOS minutes cost ten times as much), and `npm audit` weekly and when the lockfile changes. Dependabot opens one grouped update a week for npm and one for the actions, which are pinned by commit.
 

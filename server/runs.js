@@ -1,5 +1,6 @@
 // The runs: every model this machine is running or starting, the GPUs, and Docker's state. The other engine files
 // (containers, hosts, discovery, health) all read and change runs through here, and say so with update().
+import * as telemetry from './telemetry.js';
 import { event } from './util.js';
 
 export const runs = new Map();
@@ -34,6 +35,7 @@ function classify(text) {
 }
 
 export function setFailed(r, error, logs = '') {
+  if (!r.external && !r.readyAt) telemetry.record('failed');
   update(r, { phase: 'failed', error, failure: classify(`${logs}\n${error}`), detail: null, progress: null, busy: false });
   event('error', 'run.failed', { id: r.id, recipe: r.recipe, error });
 }

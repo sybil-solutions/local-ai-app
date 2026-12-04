@@ -3,6 +3,7 @@
 import { find } from './recipes.js';
 import { runs, setFailed, update } from './runs.js';
 import { measure, saveLoad, speedOf } from './speed.js';
+import * as telemetry from './telemetry.js';
 import * as usage from './usage.js';
 import { event, fail } from './util.js';
 
@@ -84,6 +85,7 @@ export async function health(r) {
       const adopted = r.seen; // already running when we found it, so its age is not a load time
       const seconds = Math.round((Date.now() - r.since) / 1000);
       update(r, { phase: 'ready', detail: null, error: null, failure: null, seen: true, readyAt: Date.now() });
+      if (!r.external && !adopted) telemetry.record('started');
       if (!adopted) saveLoad(r.recipe, seconds);
       event('info', 'run.ready', { id: r.id, recipe: r.recipe, seconds });
     });

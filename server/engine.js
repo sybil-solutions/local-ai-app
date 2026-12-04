@@ -12,6 +12,7 @@ import { adoptHosts, checkHost, hostLog, launchHost, stopHost } from './hosts.js
 import { blocked, cardFor, find, fitsCard, label, shortNow } from './recipes.js';
 import { freeGpus, runs, setFailed, status, update } from './runs.js';
 import { loadSeconds } from './speed.js';
+import * as telemetry from './telemetry.js';
 import * as usage from './usage.js';
 import * as studio from './studio.js';
 import { config, ENGINE_HOST, event, fail, HOST, PORT, run, saveConfig } from './util.js';
@@ -32,7 +33,7 @@ const portFree = (port) => new Promise((done) => {
 async function launch(r, recipe) {
   const { signal } = r.abort;
   try {
-    await weights.download(recipe.launch, signal, (fields) => update(r, fields));
+    if (await weights.download(recipe.launch, signal, (fields) => update(r, fields))) telemetry.record('downloaded');
     await (r.host ? launchHost(r, recipe, signal) : launchContainer(r, recipe, signal));
   } catch (e) {
     if (!signal.aborted) { setFailed(r, e.message); r.abort.abort(); }

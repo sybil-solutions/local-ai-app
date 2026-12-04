@@ -10,6 +10,7 @@
     "server": "node server/index.js",
     "dist": "electron-builder",
     "lint": "eslint .",
+    "test:telemetry": "node tests/telemetry.mjs",
     "test:integration": "node tests/integration.mjs",
     "test:e2e": "node tests/e2e.mjs",
     "screens": "node tests/screens.mjs",
@@ -17,7 +18,7 @@
     "release:mac": "scripts/release-mac.sh",
     "release:win": "scripts/release-win.sh",
     "release:public": "scripts/publish.sh",
-    "check": "eslint . && node tests/screens.mjs && node tests/fuzz.mjs && node tests/integration.mjs && node tests/update.mjs && node tests/e2e.mjs"
+    "check": "eslint . && node tests/screens.mjs && node tests/fuzz.mjs && node tests/telemetry.mjs && node tests/integration.mjs && node tests/update.mjs && node tests/e2e.mjs"
   },
   "build": {
     "appId": "ai.sybilsolutions.local",

@@ -88,7 +88,7 @@ export const SCREENS = {
   chooser: () => html`${CloseBar()}${Head('Open with')}${RunOnSelect()}${Scroll(AgentList('open'))}`,
   runthis: () => html`${CloseBar()}${Head(s.runOnName ? `Run this on ${s.runOnName}` : 'Run this')}${Box(s.command, { mono: true })}${Spacer}${Button({ label: 'Copy', act: 'copy', kind: 'go' })}`,
   key: () => html`${BareBar}${Head('Enter the key', 'margin-top:24px')}${Note('It’s under Settings › API endpoints in the Local AI app on that machine, or in its file ~/.local-ai/config.json')}${typed('key', 'Key', 'Key')}${Spacer}${Button({ label: 'Connect', act: 'key', kind: 'go' })}`,
-  settings: () => html`${CloseBar('home')}${SettingsTabs('settings')}${NavRow('Home screen', 'home-edit')}${NavRow('Background', 'background')}${NavRow('Agents and folder', 'agent')}${NavRow('Machines', 'machines')}${NavRow('Usage', 'usage')}${Spacer}${VersionFoot()}`,
+  settings: () => html`${CloseBar('home')}${SettingsTabs('settings')}${NavRow('Home screen', 'home-edit')}${NavRow('Background', 'background')}${NavRow('Agents and folder', 'agent')}${NavRow('Machines', 'machines')}${NavRow('Usage', 'usage')}${NavRow('Usage reporting', 'usage-reporting')}${Spacer}${VersionFoot()}`,
   advanced: () => html`${CloseBar('home')}${SettingsTabs('advanced')}${NavRow('Models', 'adv-models')}${NavRow('API endpoints', 'endpoints')}${NavRow('Registry', 'registry')}${NavRow('Hugging Face token', 'hf-token')}${Spacer}${VersionFoot()}`,
   'home-edit': () => {
     const { order, on } = homeCfg();
@@ -128,6 +128,21 @@ export const SCREENS = {
   },
   addmachine: () => html`${CloseBar()}${Head('Add machine')}${typed('host', 'Address', 'http://100.64.0.10:18700')}${typed('mkey', 'Key', 'Not needed on your Tailscale')}${Spacer}${Button({ label: 'Add machine', act: 'connect', kind: 'go' })}`,
   usage: () => html`${CloseBar()}${Head('Usage')}${Scroll(UsageBody())}`,
+  'usage-reporting': () => {
+    const r = s.snap.reporting || { configured: false, enabled: false, blocked: false };
+    const sub = r.blocked ? 'Forced off by DO_NOT_TRACK=1' : r.enabled ? 'On · one anonymous report about once a day' : 'Off · nothing is sent';
+    const example = JSON.stringify({ schema: 1, report: 'fresh one-time random id', version: s.snap.app.version, os: s.snap.os || 'linux', running: 0, launched: false, actions: { started: 0, failed: 0, opened: 0, downloaded: 0 } }, null, 2);
+    return html`${CloseBar()}${Head('Usage reporting')}${Scroll(html`
+      ${Note('Off by default. When you turn it on, Local AI sends a small anonymous report to usage.sybilsolutions.ai about once a day. Nothing is sent while it is off, and activity from before you turn it on is not backfilled.')}
+      ${SwitchRow({ name: 'Share usage statistics', sub, toggle: Toggle({ on: r.configured, act: 'usagereport', label: 'Share usage statistics' }) })}
+      ${r.lastAccepted && Note(html`Last accepted ${ago(r.lastAccepted)}.`)}
+      ${r.lastError && Note(r.lastError)}
+      ${Label('Exactly what a report contains', { group: true })}
+      ${Box(example, { mono: true, pre: true })}
+      ${Note('Each report has a new, one-time random id used only to stop a network retry being counted twice. There is no installation id, so reports cannot be chained into a history for you or this machine.')}
+      ${Note('No prompts, conversations, model or agent names, token counts, hardware details, file paths, projects, machine names, Tailscale details or credentials are included. Cloudflare processes the network address to deliver a report and enforce a short-lived rate limit; the usage service stores no address or user agent. Individual report records are deleted after 35 days. Only aggregate totals are public, and version or operating-system groups with fewer than five reports are folded into Other.')}
+      ${TextLink({ label: 'Public aggregate dashboard', href: 'https://usage.sybilsolutions.ai/', style: 'margin:2px 0 0;text-align:left' })}`)}`;
+  },
   'adv-models': () => html`${CloseBar()}${Head('Models')}${Label(`${all().length} this machine can start, largest setup first`)}${Scroll(sections().map((sec) => html`${Label(sec.label, { group: true })}${sec.rows.map(ListRow)}`))}`,
   'model-page': () => {
     const r = model(s.modelOpen);

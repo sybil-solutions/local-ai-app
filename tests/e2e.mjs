@@ -52,6 +52,7 @@ writeFileSync(join(WORK, 'pi'), '#!/bin/sh\necho "pi 9.9.9"\n');
 chmodSync(join(WORK, 'pi'), 0o755);
 const world = (name, port) => ({ ...process.env, LOCAL_AI_DRI: join(WORK, 'dri'), XDG_STATE_HOME: join(WORK, 'xdg-state'), XDG_CONFIG_HOME: join(WORK, 'xdg-config'), LOCAL_AI_HOME: join(WORK, name), LOCAL_AI_PORT: String(port), LOCAL_AI_SHARE: '0', LOCAL_AI_GPU: 'nvidia', LOCAL_AI_TERMINAL: 'none', LOCAL_AI_DISCOVER: '0',
   LOCAL_AI_REGISTRY: `http://127.0.0.1:${registry.address().port}/catalog.json`, FAKE_DOCKER_DIR: join(WORK, `${name}-docker`), HF_HOME: join(WORK, 'hf'),
+  LOCAL_AI_STAND_INS: '1', LOCAL_AI_USAGE_URL: 'http://127.0.0.1:1/v1/local-ai-app/report', LOCAL_AI_TELEMETRY_INITIAL_MS: '3600000',
   PI_CODING_AGENT_DIR: join(WORK, 'pi-home'), DSH_HOME: join(WORK, 'dsh-home'), PATH: `${BIN}:${WORK}:${process.env.PATH}` });
 const keyOf = (name) => JSON.parse(readFileSync(join(WORK, name, 'config.json'), 'utf8')).key;
 const api = async (port, name, path, { method = 'GET', body } = {}) => {
@@ -208,6 +209,14 @@ try {
   await press('[data-nav=endpoints]');
   const address = await shows('the model\'s address', '#page .addr', /127\.0\.0\.1/, 15000);
   check('API endpoints shows the model\'s address and hides the key', address.includes(`http://127.0.0.1:${mine.id}/v1`) && !(await text('#page')).includes(keyOf('here')));
+  await press('[data-nav=usage-reporting]');
+  check('usage reporting is an anonymous, default-off Settings toggle', (await state(PORT, 'here')).reporting?.enabled === false
+    && /Off by default/.test(await text('#page')) && /no installation id/.test(await text('#page')) && /fresh one-time random id/.test(await text('#page')));
+  await press('#page .hrow .switch');
+  await until('usage reporting to be enabled', async () => (await state(PORT, 'here')).reporting?.enabled === true);
+  await press('#page .hrow .switch');
+  await until('usage reporting to be disabled again', async () => (await state(PORT, 'here')).reporting?.enabled === false);
+  check('the reporting toggle turns on and immediately back off', /Off · nothing is sent/.test(await text('#page')));
 
   // 7. Machines: connect the second one by its address and key, look at its model, come back.
   await press('[data-nav=machines]');
