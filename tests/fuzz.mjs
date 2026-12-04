@@ -322,6 +322,16 @@ if (process.platform === 'darwin' && process.arch === 'arm64') {
   section('listening ports, Intel and AMD cards: what each system\'s own tool prints is read into the same rows', 6);
 }
 
+// How much memory a Mac has free, from what vm_stat prints: the pages nothing holds and the ones kept only as a cache.
+{
+  const { macFree } = await import('../server/recipes.js');
+  const stat = (lines) => `Mach Virtual Memory Statistics: (page size of 16384 bytes)\n${lines.join('\n')}\n`;
+  const full = stat(['Pages free:                                    15772.', 'Pages active:                                 124883.', 'Pages inactive:                               370379.', 'Pages speculative:                            423540.', 'Pages wired down:                              70278.', 'Pages purgeable:                                1273.']);
+  if (macFree(full)?.toFixed(2) !== '12.35') found('free memory on a Mac was read wrong from vm_stat', String(macFree(full)));
+  for (const odd of ['', 'vm_stat: command not found', stat(['Pages free: 1.', 'Pages active: 2.']), full.replace('page size of 16384 bytes', 'page size unknown')]) if (macFree(odd) !== null) found('free memory on a Mac was made up from an answer that does not give it', JSON.stringify(odd.slice(0, 60)));
+  section('free memory on a Mac: read from vm_stat, and not made up when vm_stat does not say', 5);
+}
+
 // ---- 10. Omarchy's files -------------------------------------------------------------------------------------------
 {
   const { mkdirSync, writeFileSync } = await import('node:fs');

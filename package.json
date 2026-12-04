@@ -108,7 +108,8 @@
     "globals": "17.13.0"
   },
   "overrides": {
-    "minimatch@>=7.0.0 <11.0.1": "11.0.9"
+    "minimatch@>=7.0.0 <11.0.1": "11.0.9",
+    "tar@>=7.0.0 <8.0.2": "8.1.2"
   },
   "author": "Sybil Solutions",
   "license": "MIT",
