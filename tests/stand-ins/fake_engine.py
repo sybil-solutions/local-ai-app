@@ -7,6 +7,7 @@ Usage: python3 fake_engine.py --host 127.0.0.1 --port 8080
 Only the standard library, so a host recipe that runs it needs no packages.
 """
 import json
+import socketserver
 import sys
 import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -74,7 +75,15 @@ class Handler(BaseHTTPRequestHandler):
         self.close_connection = True
 
 
+class Server(ThreadingHTTPServer):
+    # http.server asks for the machine's full name between taking its port and listening on it, and never uses the
+    # answer here. Where that question is slow to be answered, nothing is listening for as long as it takes.
+    def server_bind(self):
+        socketserver.TCPServer.server_bind(self)
+        self.server_name, self.server_port = self.server_address[:2]
+
+
 if __name__ == "__main__":
     host = sys.argv[sys.argv.index("--host") + 1] if "--host" in sys.argv else "127.0.0.1"
     port = int(sys.argv[sys.argv.index("--port") + 1])
-    ThreadingHTTPServer((host, port), Handler).serve_forever()
+    Server((host, port), Handler).serve_forever()
