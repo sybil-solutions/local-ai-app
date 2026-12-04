@@ -286,7 +286,9 @@ try {
   // 9. Stop it.
   await press('[data-act=stop]');
   await until('the model to stop', async () => !(await state(PORT, 'here')).runs.some((r) => r.recipe === 'e2e/fast'), 60000);
-  check('Stop stops the model and Home offers to start one again', /Swift One/.test(await shows('Home, ready to start', '.cin .nname', /./)) && (await page(`${seen('.cright [data-act=start]')}.length`)) === 1);
+  // The server says the model is gone a moment before the page has drawn that, so the page is given time to.
+  const offered = await until('Home to offer a start again', async () => /Swift One/.test(await text('.cin .nname')) && (await page(`${seen('.cright [data-act=start]')}.length`)) === 1, 15000).then(() => true, () => false);
+  check('Stop stops the model and Home offers to start one again', offered, `${await text('.cin .nname')} | ${await text('.cright')}`);
 
   const dark = await until('the picture to go dark', async () => (await light()) === '0 none', 5000).then(() => true, () => false);
   check('the picture is dark again once the model has stopped', dark, await light());
