@@ -2,6 +2,7 @@
 // one chip of an Apple silicon Mac. A Linux machine with none of them has its processor (engine.js adds it).
 import { spawn } from 'node:child_process';
 import { readdirSync, readFileSync, realpathSync } from 'node:fs';
+import { freemem, totalmem } from 'node:os';
 import { basename, join } from 'node:path';
 import { run } from './util.js';
 
@@ -28,12 +29,12 @@ async function readApple() {
   return [{ index: 0, name: chip.name, total: chip.total, used: memory.used, util: null, power: null, temp: null, unified: true }];
 }
 
-// The machine's RAM in MiB, from /proc/meminfo, as { total, used }.
+// The machine's RAM in MiB, as { total, used }: from /proc/meminfo, and where there is none, from what Node is told.
 function systemMemory() {
   try {
     const text = readFileSync('/proc/meminfo', 'utf8'), kb = (key) => +(new RegExp(`^${key}:\\s+(\\d+)`, 'm').exec(text)?.[1] || 0);
     return { total: Math.round(kb('MemTotal') / 1024), used: Math.round((kb('MemTotal') - kb('MemAvailable')) / 1024) };
-  } catch { return null; }
+  } catch { return { total: Math.round(totalmem() / 1048576), used: Math.round((totalmem() - freemem()) / 1048576) }; }
 }
 
 // One line of nvidia-smi's answer as a GPU: { index, name, total, used, util, power, temp }, memory in MiB.
