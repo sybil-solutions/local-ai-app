@@ -81,6 +81,13 @@ async function miseTool(id) {
   return MISE[id] && /(^|\/)mise\//.test(where) ? MISE[id] : null;
 }
 
+// Every tool mise knows, with its versions and which is active, or null without mise. Listing starts no tool.
+async function miseVersions() {
+  if (WIN) return null;
+  const r = await inShell('command -v mise >/dev/null && mise ls --json', 8000);
+  try { const all = JSON.parse(r.stdout); return all && typeof all === 'object' ? all : null; } catch { return null; }
+}
+
 // The version each agent reports, and the newest one npm (or its repository's releases) has. Both are slow to ask for,
 // so they are kept a while.
 const versions = { at: 0, of: {}, broken: new Set() }, latest = { at: 0, of: {} }, jobs = {};
@@ -93,8 +100,14 @@ const refreshVersions = once(async (found) => {
     // An app bundle has no --version to ask; on a Mac its Info.plist says.
     // A command that cannot be run at all (126, 127: what it runs with is gone) is broken, and is installed again.
     const broken = new Set();
+    const mised = await miseVersions();
     versions.of = Object.fromEntries(await Promise.all([...found].map(async (n) => {
       if (bundled(n)) return [n, await appVersion(bundled(n))];
+      // A mise shim is not run to ask: Omarchy declares its agents lazy and auto-updating, so running one installs
+      // or updates the tool first, which on this 15-minute check downloaded hundreds of MB each time, and installed
+      // agents nobody had used. mise says which version is active without starting anything.
+      const tool = mised && await miseTool(n);
+      if (tool) return [n, mised[tool]?.find((v) => v.installed && v.active)?.version || null];
       const out = await inShell(`${q(binOf(n))} --version`, 15000);
       if (!WIN && (out.code === 126 || out.code === 127)) broken.add(n);
       return [n, /\d+\.\d+\.\d+(?:[\w.-]*\w)?/.exec(out.stdout)?.[0] || null];

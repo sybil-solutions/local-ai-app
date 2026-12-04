@@ -211,13 +211,20 @@ const AGENT_BIN = join(HOME, 'agent-bin');
 mkdirSync(AGENT_BIN, { recursive: true });
 writeFileSync(join(AGENT_BIN, 'pi'), '#!/bin/sh\necho "pi 9.9.9"\n');
 chmodSync(join(AGENT_BIN, 'pi'), 0o755);
+// A stand-in mise with a shim for codex, as Omarchy installs agents. Running the shim would install or update the
+// tool first, so it leaves a mark: the server must take the version from `mise ls --json` and never run it to ask.
+const MISE_SHIMS = join(HOME, 'mise', 'shims'), SHIM_RAN = join(HOME, 'codex-shim-ran');
+mkdirSync(MISE_SHIMS, { recursive: true });
+writeFileSync(join(MISE_SHIMS, 'codex'), `#!/bin/sh\ntouch '${SHIM_RAN}'\necho "codex-cli 0.0.1"\n`);
+writeFileSync(join(AGENT_BIN, 'mise'), '#!/bin/sh\n[ "$1 $2" = "ls --json" ] && echo \'{"codex":[{"version":"1.2.2","installed":true,"active":false},{"version":"1.2.3","installed":true,"active":true}]}\'\n');
+for (const f of [join(MISE_SHIMS, 'codex'), join(AGENT_BIN, 'mise')]) chmodSync(f, 0o755);
 
 const FAKE_DOCKER = join(HOME, 'docker'), THERE_DOCKER = join(HOME, 'docker-second');
 function startServer({ nvidia = false, arc = false } = {}) {
   server = spawn(process.execPath, [join(ROOT, 'server', 'index.js')], { cwd: ROOT, env: { ...process.env, PI_CODING_AGENT_DIR: join(HOME, 'pi'), LOCAL_AI_HOME: HOME, LOCAL_AI_PORT: String(PORT), LOCAL_AI_SHARE: '0', LOCAL_AI_TERMINAL: 'none', LOCAL_AI_STAND_INS: '1', HF_HOME: join(HOME, 'hf'), LOCAL_STUDIO_PORT: String(STUDIO_PORT || 1),
     HF_ENDPOINT: `http://127.0.0.1:${hf.address().port}`, LOCAL_AI_MODELS: `${join(HOME, 'models')}:${HAVE}`, // downloads go to the first folder; the second holds weights already here
     LOCAL_AI_REGISTRY: `http://127.0.0.1:${registry.address().port}/catalog.json`,
-    PATH: `${nvidia ? `${join(ROOT, 'tests', 'stand-ins', 'bin')}:` : ''}${AGENT_BIN}:${process.env.PATH}`,
+    PATH: `${nvidia ? `${join(ROOT, 'tests', 'stand-ins', 'bin')}:` : ''}${AGENT_BIN}:${MISE_SHIMS}:${process.env.PATH}`,
     ...(nvidia ? { LOCAL_AI_GPU: 'nvidia', FAKE_DOCKER_DIR: FAKE_DOCKER } : {}), ...(arc ? { FAKE_LSPCI: join(HOME, 'lspci.txt') } : {}) }, stdio: ['ignore', 'pipe', 'pipe'] });
   server.stdout.on('data', (b) => { log += b; });
   server.stderr.on('data', (b) => { log += b; });
@@ -402,6 +409,8 @@ try {
   check('gives Pi the model with its whole context and no smaller output limit', listed.id === 'outside-model' && listed.contextWindow === 65536 && listed.maxTokens === 65536 && listed.omitMaxOutputTokens === true, JSON.stringify(listed));
   check('writes the extension that registers it', readFileSync(join(HOME, 'agents', 'local-ai.js'), 'utf8').includes('registerProvider'));
   const snap = await state();
+  const codex = await until('the version of the mise-managed codex', async () => (await state()).agents.find((a) => a.id === 'codex' && (a.version || existsSync(SHIM_RAN))), 20000);
+  check('takes a mise-managed agent\'s version from mise, without running its shim', codex?.version === '1.2.3' && !existsSync(SHIM_RAN), JSON.stringify(codex));
   check('lists the terminals found here, and T3 Code and DeepSeek Harness among the agents', Array.isArray(snap.terminals) && ['t3', 'dsh'].every((id) => snap.agents.some((a) => a.id === id && a.app)));
   check('installing on a machine that is not one of your Tailscale machines is refused', [404, 503].includes((await api('/api/tailscale/install', { method: 'POST', body: { ip: '203.0.113.9' } })).status));
   check('the installer keeps the hash of the Node it may download', /NODE_SUM=[0-9a-f]{64}/.test(readFileSync(join(ROOT, 'install.sh'), 'utf8')));
