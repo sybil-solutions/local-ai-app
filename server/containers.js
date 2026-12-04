@@ -1,14 +1,28 @@
 // Runs that are Docker containers: starting one from a recipe, listing what Docker has, taking in what is already
 // running after a restart, stopping and removing. Docker is the record: a run is a container labelled local-ai=1.
-import { mkdirSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { basename, dirname, join } from 'node:path';
 import { dockerArgs } from './docker.js';
 import { docker } from './dockercmd.js';
 import { health } from './health.js';
-import { isLocal, label } from './recipes.js';
+import { isLocal, label, reachOf } from './recipes.js';
 import { removed, runs, setFailed, share, status, update } from './runs.js';
-import { at, ENGINE_HOST, event, fail, HOST } from './util.js';
+import { at, ENGINE_HOST, event, fail, HOST, run } from './util.js';
 import * as weights from './weights.js';
+
+// What an engine that computes with ROCm is given besides its card's render node: the compute device every AMD card
+// shares, and the numbers of the host's groups that may open it and the card. A Vulkan engine needs neither, so one
+// tested on a ROCm card still starts where ROCm's driver is not loaded; a ROCm engine there is told what is missing.
+// LOCAL_AI_KFD is where that device is; the tests point it at a file of their own.
+const KFD = process.env.LOCAL_AI_KFD || '/dev/kfd';
+async function rocm(launch) {
+  if (!existsSync(KFD)) {
+    if (launch.backend === 'amd-rocm') throw new Error(`This model computes with AMD's ROCm, and its device (${KFD}) is not on this machine. Load the amdgpu driver, or choose a model that runs on Vulkan`);
+    return {};
+  }
+  const gids = await Promise.all(['video', 'render'].map(async (group) => (await run('getent', ['group', group], { timeout: 4000 })).stdout.split(':')[2]));
+  return { kfd: KFD, groups: [...new Set(gids.filter((gid) => /^\d+$/.test(gid || '')))] };
+}
 
 // Pulls the recipe's image if it is not here, then starts its container.
 export async function launchContainer(r, recipe, signal) {
@@ -23,15 +37,16 @@ export async function launchContainer(r, recipe, signal) {
     r.reachable = !!share.ip || !/^127\./.test(HOST); // whether the port is published where another machine can call it
     const configFile = L.config ? at('runs', String(r.id), basename(L.config.at)) : null;
     if (configFile) { mkdirSync(dirname(configFile), { recursive: true }); writeFileSync(configFile, L.config.text); }
-    // Intel cards: the container gets each card's render node, and links to those nodes only (see docker.js).
-    const cards = status.gpus.filter((g) => r.gpus.includes(g.index) && g.node);
-    const devices = cards.length ? { nodes: cards.map((g) => g.node), links: at('runs', String(r.id), 'by-path') } : null;
+    // Intel and AMD cards: the container gets each card's render node, and links to those nodes only (see docker.js).
+    // A model for the processor gets no card.
+    const reach = reachOf(recipe), cards = reach === 'cpu' ? [] : status.gpus.filter((g) => r.gpus.includes(g.index) && g.node);
+    const devices = cards.length ? { nodes: cards.map((g) => g.node), links: at('runs', String(r.id), 'by-path'), ...(reach === 'amd-rocm' ? await rocm(L) : {}) } : null;
     if (devices) {
       rmSync(devices.links, { recursive: true, force: true });
       mkdirSync(devices.links, { recursive: true });
       for (const g of cards) symlinkSync(`../${basename(g.node)}`, join(devices.links, g.link));
     }
-    const started = await docker(dockerArgs({ run: r, launch: L, name, bind: [HOST, ...(share.ip ? [share.ip] : [])], mounts: weights.mounts(L), configFile, trusted: isLocal(r.recipe), devices }), { timeout: 120000, signal });
+    const started = await docker(dockerArgs({ run: r, launch: L, name, bind: [HOST, ...(share.ip ? [share.ip] : [])], mounts: weights.mounts(L), configFile, trusted: isLocal(r.recipe), devices, cpu: reach === 'cpu' }), { timeout: 120000, signal });
     if (started.code) {
       await docker(['rm', '-f', name]);
       r.container = null;

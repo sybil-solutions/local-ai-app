@@ -20,6 +20,8 @@ export const update = (r, fields) => { Object.assign(r, fields); changed(); };
 const FAILURES = [
   [/out of memory|OutOfMemory|CUBLAS|failed to allocate|Not enough GPU memory/i, 'Ran out of room', 'Too big for the free GPU memory'],
   [/nvidia-container|runtime.*nvidia|libnvidia/i, 'GPU not reaching Docker', 'Install the NVIDIA container toolkit'],
+  [/computes with AMD.s ROCm|\/dev\/kfd|HSA_STATUS_ERROR|No ROCm|amdgpu.*(not loaded|not found)/i, 'GPU not reaching Docker', 'ROCm is not set up for the AMD card'],
+  [/ggml_vulkan: no devices|vulkan.*no (suitable |physical )?devices? found/i, 'GPU not reaching Docker', 'The engine found no Vulkan card'],
   [/driver.*(old|version|mismatch)|Failed to initialize NVML/i, 'Driver problem', 'Update your NVIDIA driver'],
   [/Engine stopped/, 'Stopped', 'It quit on its own'],
   [/within 2 hours/, 'Never woke up', 'Gave up after 2 hours'],

@@ -12,7 +12,8 @@
 //   7. Host recipes (programs run on the machine itself): one that is accepted runs its own hashed script and nothing else.
 //   8. DeepSeek Harness's settings, which the app edits as text: whatever models are written in, with whatever names,
 //      every line that was the person's own is still there, in order, and taking the models out again gives the file back.
-//   9. Listening ports and Intel cards: what each system's own tool prints (ss, lsof, netstat, lspci) is read into the same rows.
+//   9. Listening ports, Intel and AMD cards: what each system's own tool prints (ss, lsof, netstat, lspci) and libdrm's
+//      table of AMD cards are read into the same rows.
 //  10. Omarchy's files: the provider ids it counts as self-hosted, and the record its Agents panel draws.
 //  11. The running server: every short path made of traversal pieces must give a file from web/ or 404, and random
 //      requests to the API must never crash it, hang it, or give anything away without the key.
@@ -113,18 +114,23 @@ const { html } = await import('../web/html.js');
     if (why) continue;
     started++;
     const run = { id: 18701, recipe: 'r/x', gpus: [0], since: 1, reachable: false };
-    // One time in three the card is an Intel one, which the engine is given as a device with a folder of links to it.
-    const devices = rnd() < 0.33 ? { nodes: ['/dev/dri/renderD128'], links: join(HOME, 'runs', '18701', 'by-path') } : null;
+    // One time in three the card is an Intel or AMD one, which the engine is given as a device with a folder of links
+    // to it; half of those compute with ROCm, and are given its device and the host's groups too. One time in ten the
+    // model runs on the processor, and is given no card at all.
+    const kind = rnd(), rocm = kind < 0.16, cpu = kind > 0.9;
+    const devices = kind < 0.33 ? { nodes: ['/dev/dri/renderD128'], links: join(HOME, 'runs', '18701', 'by-path'), ...(rocm ? { kfd: '/dev/kfd', groups: ['44', '991'] } : {}) } : null;
+    const given = cpu ? '' : devices ? `${rocm ? '/dev/kfd,' : ''}/dev/dri/renderD128` : '';
     let args;
-    try { args = dockerArgs({ run, launch, name: 'local-ai-18701', bind: ['127.0.0.1'], mounts: weights.mounts(launch), configFile: launch.config ? join(HOME, 'runs', '18701', 'c') : null, devices }); } catch (e) { found('building the command threw for a recipe that passed', `${e.message} for ${JSON.stringify(launch).slice(0, 300)}`); continue; }
+    try { args = dockerArgs({ run, launch, name: 'local-ai-18701', bind: ['127.0.0.1'], mounts: weights.mounts(launch), configFile: launch.config ? join(HOME, 'runs', '18701', 'c') : null, devices, cpu }); } catch (e) { found('building the command threw for a recipe that passed', `${e.message} for ${JSON.stringify(launch).slice(0, 300)}`); continue; }
     const show = () => `${JSON.stringify(args).slice(0, 400)} from ${JSON.stringify(launch).slice(0, 300)}`;
     if (args.some((a) => typeof a !== 'string')) { found('an argument that is not text', show()); continue; }
     const read = parseRun(args.slice(1));
     if (read.error) { found('a command Docker would refuse', `${read.error}: ${show()}`); continue; }
     if (read.image !== PIN) found('a command that would run another image than the pinned one', show());
     const of = (flag) => read.options.filter(([name]) => name === flag).map(([, value]) => value);
-    for (const [name] of read.options) if (!options.has(name) && !(devices && name === '--device')) found(`an option the app never allows (${name})`, show());
-    if (of('--name').join() !== 'local-ai-18701' || of('--gpus').join() !== (devices ? '' : '"device=0"') || of('--device').join() !== (devices ? '/dev/dri/renderD128' : '') || of('--publish').join() !== `127.0.0.1:18701:${launch.port}` || of('--security-opt').join() !== 'no-new-privileges') found('the app\'s own options were changed', show());
+    for (const [name] of read.options) if (!options.has(name) && !(devices && !cpu && (name === '--device' || (rocm && name === '--group-add')))) found(`an option the app never allows (${name})`, show());
+    if (of('--group-add').join() !== (rocm && !cpu ? '44,991' : '')) found('groups given to an engine that does not compute with ROCm, or kept from one that does', show());
+    if (of('--name').join() !== 'local-ai-18701' || of('--gpus').join() !== (devices || cpu ? '' : '"device=0"') || of('--device').join() !== given || of('--publish').join() !== `127.0.0.1:18701:${launch.port}` || of('--security-opt').join() !== 'no-new-privileges') found('the app\'s own options were changed', show());
     for (const v of of('--volume')) { const [from, , mode] = v.split(':'); if (mode !== 'ro' || !roots.some((r) => resolve(from) === r || resolve(from).startsWith(`${r}${sep}`))) found('a mount that is not one of the app\'s own folders, read-only', `${v} in ${show()}`); }
     for (const v of of('--env')) if (!/^[A-Za-z_][A-Za-z0-9_]*=/.test(v)) found('an environment setting that is not NAME=value', `${v} in ${show()}`);
     if (of('--cap-add').some((v) => v !== 'IPC_LOCK')) found('a capability other than locking memory', show());
@@ -302,7 +308,18 @@ if (process.platform === 'darwin' && process.arch === 'arm64') {
     + device('0000:00:02.0', 'VGA compatible controller', 'Panther Lake [Arc B390]', ['16M', '256M']) + device('0000:01:00.0', 'Display controller', 'DG2 [Arc A770]', ['16G']) + device('0000:00:02.1', 'VGA compatible controller', 'Raptor Lake [UHD Graphics 770]', ['256M']))
     .map((c) => `${c.address} ${c.name} ${c.memory}`).join(', ');
   if (cards !== '0000:00:02.0 Intel Arc B390 256, 0000:01:00.0 Intel Arc A770 16384, 0000:83:00.0 Intel Arc Pro B70 32768') found('the Intel Arc cards lspci lists were read wrong', cards);
-  section('listening ports and Intel cards: what each system\'s own tool prints is read into the same rows', 4);
+  // What lspci prints about AMD's devices: the cards in it, each with every name its chip is sold under written out.
+  const { amdCards, amdName } = await import('../server/gpus.js');
+  const radeon = (address, kind, name) => `${address} ${kind}: Advanced Micro Devices, Inc. [AMD/ATI] ${name}\n\tSubsystem: Sapphire Device e471\n\tMemory at 7800000000 (64-bit, prefetchable) [size=32G]\n\tKernel driver in use: amdgpu\n\n`;
+  const reds = amdCards(radeon('0000:c5:00.0', 'Display controller', 'Strix Halo [Radeon Graphics / Radeon 8050S Graphics / Radeon 8060S Graphics] (rev c1)') + radeon('0000:c5:00.1', 'Audio device', 'Radeon High Definition Audio Controller [Rembrandt/Strix]')
+    + radeon('0000:03:00.0', 'VGA compatible controller', 'Navi 31 [Radeon RX 7900 XT/7900 XTX/7900 GRE/7900M XT] (rev c8)') + radeon('0000:05:00.0', 'VGA compatible controller', 'Device 7551 (rev c0)') + device('0000:00:02.0', 'VGA compatible controller', 'Panther Lake [Arc B390]', ['256M']))
+    .map((c) => `${c.address} ${c.names.join('|')}`).join(', ');
+  if (reds !== '0000:03:00.0 AMD Radeon RX 7900 XT|AMD Radeon RX 7900 XTX|AMD Radeon RX 7900 GRE|AMD Radeon RX 7900M XT, 0000:05:00.0 AMD Device 7551, 0000:c5:00.0 AMD Radeon Graphics|AMD Radeon 8050S Graphics|AMD Radeon 8060S Graphics') found('the AMD cards lspci lists were read wrong', reds);
+  // The name a card is sold under, from libdrm's table, by its device and revision numbers. A card the table does not have has none.
+  const table = '# List of AMDGPU IDs\n#\n1.0.0\n744C,\tC8,\tAMD Radeon RX 7900 XTX\n744C,\tCC,\tAMD Radeon RX 7900 XT\n1586,\tC1,\tAMD Radeon 8060S Graphics\n';
+  const sold = [amdName(table, '744C', 'C8'), amdName(table, '744C', 'CC'), amdName(table, '1586', 'C1'), amdName(table, '744C', 'C9'), amdName('', '744C', 'C8'), amdName(table, null, null)].join('|');
+  if (sold !== 'AMD Radeon RX 7900 XTX|AMD Radeon RX 7900 XT|AMD Radeon 8060S Graphics|||') found('an AMD card\'s name was looked up wrong in libdrm\'s table', sold);
+  section('listening ports, Intel and AMD cards: what each system\'s own tool prints is read into the same rows', 6);
 }
 
 // ---- 10. Omarchy's files -------------------------------------------------------------------------------------------

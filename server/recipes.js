@@ -1,7 +1,7 @@
 import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
-import { freemem, totalmem } from 'node:os';
+import { availableParallelism, freemem, totalmem } from 'node:os';
 import { flagProblem, resourceProblem } from './docker.js';
 import { loadSeconds, speedOf } from './speed.js';
 import { at, bytesUpTo, config, event, fail, jsonUpTo, own, readJson, saveConfig, writeJson } from './util.js';
@@ -108,8 +108,10 @@ export function problemWith(recipe, { trusted = false } = {}) {
 // What the recipe says the host needs besides the card, held against this machine: memory for what it keeps off the GPU.
 const GB = 2 ** 30;
 function shortOf(launch) {
-  const ram = launch?.needs?.host_ram_gb;
-  return typeof ram === 'number' && ram > totalmem() / GB ? `Needs ${Math.ceil(ram)} GB of memory beside the GPUs; this machine has ${Math.floor(totalmem() / GB)}` : null;
+  const ram = launch?.needs?.host_ram_gb, cpus = launch?.needs?.cpus;
+  if (typeof ram === 'number' && ram > totalmem() / GB) return `Needs ${Math.ceil(ram)} GB of memory beside the GPUs; this machine has ${Math.floor(totalmem() / GB)}`;
+  // A model for the processor names how many threads it was tested with; with fewer it runs far slower than it says.
+  return typeof cpus === 'number' && cpus > availableParallelism() ? `Needs ${Math.ceil(cpus)} processor threads; this machine has ${availableParallelism()}` : null;
 }
 export const blocked = (id) => problemWith(find(id), { trusted: isLocal(id) }) || shortOf(find(id).launch);
 // The same need held against what is free at this moment, when the recipe is about to start. `host_ram_gb` is free
@@ -235,8 +237,36 @@ function appleCard(gpuName, vramGb) {
   return Object.entries(catalog.cards).find(([, c]) => c.backend === 'metal' && Math.abs(c.vram_gb - vramGb) <= 1
     && [norm(c.name), ...(c.match?.names || [])].includes(n))?.[0] ?? null;
 }
-// An Intel card runs only what was tested on it: an engine built for NVIDIA cards does not run there.
-export const cardFor = (gpu) => (gpu.unified ? appleCard(gpu.name, gpu.total / 1024) : cardOf(gpu.name, gpu.total / 1024, gpu.shared, gpu.backend) ?? (gpu.backend ? null : nearest(gpu.total / 1024)));
+// An AMD card is looked for by name among the registry's AMD cards, those tested with ROCm and with Vulkan alike. A
+// card with memory of its own must also be that size, which is what tells an RX 7900 XT from an XTX where only
+// lspci's shared name is known (`names`). A card the registry marks as unified memory is a processor's graphics: it
+// uses the machine's RAM, and its driver reports only what the BIOS set aside for it. It is that card when the RAM
+// and that share together come to the card's size, give or take what the system keeps for itself (8 GB, or a tenth
+// if that is more). So a 32 GB machine is not offered what was tested with 64.
+const AMD = new Set(['amd-rocm', 'amd-vulkan']);
+function amdCard(gpu) {
+  const names = [gpu.name, ...(gpu.names || [])].map(norm).filter(Boolean);
+  const score = ([id, card]) => Math.max(0, ...[norm(card.name), norm(id), ...(card.match?.names || [])].filter((x) => x && names.some((n) => n.includes(x))).map((x) => x.length));
+  const own = (gpu.vram ?? gpu.total) / 1024, whole = ((gpu.ram || 0) + (gpu.vram || 0)) / 1024;
+  const off = ([, card]) => (card.match?.unifiedMemory ? 0 : Math.abs(card.vram_gb - own));
+  const fits = (entry) => (entry[1].match?.unifiedMemory ? whole + Math.max(8, entry[1].vram_gb / 10) >= entry[1].vram_gb : off(entry) <= 1);
+  return Object.entries(catalog.cards).filter((entry) => AMD.has(entry[1].backend) && score(entry) && fits(entry)).sort((a, b) => score(b) - score(a) || off(a) - off(b))[0]?.[0] ?? null;
+}
+// The processor runs the recipes tested on processors of its kind: x86-64 with AVX2.
+const cpuCard = () => Object.entries(catalog.cards).find(([, c]) => c.backend === 'cpu' && (c.match?.names || []).includes('x8664avx2cpu'))?.[0] ?? null;
+// The card the registry tested that this GPU is, or null.
+const testedFor = (gpu) => (gpu.unified ? appleCard(gpu.name, gpu.total / 1024) : gpu.backend === 'cpu' ? cpuCard() : gpu.backend === 'amd' ? amdCard(gpu)
+  : cardOf(gpu.name, gpu.total / 1024, gpu.shared, gpu.backend));
+// An Intel or AMD card, a processor and an Apple chip run only what was tested on them: an engine built for NVIDIA
+// cards does not run there. An NVIDIA card nobody tested borrows from the nearest one that was.
+export const cardFor = (gpu) => testedFor(gpu) ?? (gpu.backend || gpu.unified ? null : nearest(gpu.total / 1024));
+// What a recipe's engine must be given to reach its card: 'amd-rocm' (the card's compute device as well as its render
+// node), 'cpu' (nothing at all), or null for the rest. It is the kind of the card the recipe was tested on, as the
+// registry files it: a Vulkan engine tested on a ROCm card was tested with both.
+export function reachOf(recipe) {
+  const kind = own(catalog.cards, recipe?.card)?.backend, engine = recipe?.launch?.backend;
+  return kind === 'cpu' || engine === 'cpu' ? 'cpu' : kind === 'amd-rocm' || engine === 'amd-rocm' ? 'amd-rocm' : null;
+}
 
 // Whether a recipe can run on a card: directly for that card, or a generic llama.cpp SYCL recipe from a smaller-or-equal Intel Arc card.
 export function fitsCard(recipe, card) {
@@ -341,7 +371,7 @@ function intelExtras(card, count, ownList, ids) {
 export function groups(gpus) {
   const byCard = new Map();
   for (const gpu of gpus) {
-    const tested = gpu.unified ? cardFor(gpu) : cardOf(gpu.name, gpu.total / 1024, gpu.shared, gpu.backend), key = `${cardFor(gpu)}:${!!tested}`;
+    const tested = testedFor(gpu), key = `${cardFor(gpu)}:${!!tested}`;
     if (!byCard.has(key)) byCard.set(key, { card: cardFor(gpu), tested, members: [] });
     byCard.get(key).members.push(gpu);
   }
