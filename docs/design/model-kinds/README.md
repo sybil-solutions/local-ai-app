@@ -11,6 +11,7 @@ The screens are drawn with the app's own styles. **Every number on a screen is a
 1. **One new page, Create, with a tab for each kind.** Every tab has the same layout.
 2. **One model runs at a time, as today.** Opening a tab whose model is not running offers to start it.
 3. **A diffusion text model is a text model like any other.** It gets a mark in the list. Nothing else changes.
+4. **Each kind is an add-on.** A new install is today's app. A kind is downloaded when you add it.
 
 ## Create: one layout for every kind
 
@@ -31,6 +32,42 @@ On the right: what is being made now, then what was made earlier. It stays on th
 | Video | A description | Shape, length | A clip, after some minutes |
 | Speech | Words | A voice | A recording that plays at once |
 | Transcribe | A recording, or the microphone | Nothing | The words as text |
+
+## Add-ons: nothing is there until you add it
+
+| Before: a new install | Add-ons | After: only what you added |
+|---|---|---|
+| ![](screens/Models-before.jpg) | ![](screens/Addons.jpg) | ![](screens/Create-first.jpg) |
+
+A new install is the app as it is today: text models, and no Create page. Models has one more row, "More kinds of
+model", which leads to Add-ons (also under Settings). There each kind is one row, like an agent on the Agents page:
+Add downloads it, Remove deletes it and keeps what you made.
+
+After you add a kind, Create appears with a tab for that kind only, and Models and Usage show it too. The Create
+screens above are a machine with all four added.
+
+**What "Add" downloads.** Its engine and a first model picked for the machine. That is where the size is:
+
+| Part | Size | In the download today |
+|---|---|---|
+| The Mac app, 0.7.8 | 125 MB, nearly all of it Electron | |
+| All of Local AI's own code in it | 0.4 MB | Yes |
+| Its pictures and fonts | 0.6 MB | Yes |
+| The four Create screens (a guess) | Under 0.1 MB | |
+| An engine | Gigabytes | No. Docker fetches it when a model first starts |
+| A model | From a few hundred megabytes (a small speech model) to tens of gigabytes | No. Fetched from Models |
+
+So the app's download stays the size it is either way. What an add-on keeps off the machine is the engine and the
+model, and what it keeps off the screen is a page the person did not ask for.
+
+**The screens' own code** can go one of two ways. The person sees the same thing in both.
+
+1. *It ships in the app and stays hidden until the kind is added.* Under 0.1 MB more in a 125 MB download, and
+   nothing new to build except the list. **Suggested.**
+2. *It is downloaded with the add-on, as a signed pack.* Possible: a release already carries a signed list of its
+   files with a size and a hash for each (`server/release.js`), and the window loads its pages from the local server.
+   The cost is that a pack has to match the app's version, come down again with each update, and go along when the
+   app installs itself on another machine. Worth it later if a kind's screens grow heavy, such as a video editor.
 
 ## Text that is written in blocks
 
@@ -81,7 +118,7 @@ The same screens at the bar panel's width:
 
 ## An order to build it in
 
-1. Kinds in the registry and on Models, and the mark for diffusion text models.
+1. Kinds in the registry and on Models, the mark for diffusion text models, and the Add-ons list.
 2. Images.
 3. Speech and Transcribe.
 4. Video.
@@ -100,6 +137,7 @@ These were in the first draft and made it too complicated. Each can come back la
 
 - Is "Create" the right name for a page that also transcribes?
 - Do the anonymous usage counts learn the new units?
+- Is the screens' code shipped hidden, or downloaded with the add-on? (Shipped hidden is suggested above.)
 
 ## Files
 

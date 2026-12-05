@@ -30,7 +30,7 @@ const ic = (name, size = 16, w = 1.6) => `<svg viewBox="0 0 24 24" width="${size
 
 // ---- pieces every screen shares ----
 const LIVE = '<div class="nlive"><i></i><span>Qwen3.6 27B</span><em>84 tok/s</em></div>';
-const nav = (on, live = LIVE) => `<div class="nav"><div class="mark chip">${DOVE}<span class="who">workstation</span></div><div class="nlinks">${['Home', 'Models', 'Create', 'Agents', 'Machines', 'Usage', 'Settings'].map((n) => `<span${n === on ? ' class="on"' : ''}>${n}</span>`).join('')}</div><div class="nr">${live}<span class="fsb">${ic('shrink')}</span></div></div>`;
+const nav = (on, live = LIVE, create = true) => `<div class="nav"><div class="mark chip">${DOVE}<span class="who">workstation</span></div><div class="nlinks">${['Home', 'Models', ...(create ? ['Create'] : []), 'Agents', 'Machines', 'Usage', 'Settings'].map((n) => `<span${n === on ? ' class="on"' : ''}>${n}</span>`).join('')}</div><div class="nr">${live}<span class="fsb">${ic('shrink')}</span></div></div>`;
 const label = (t, style = '') => `<div class="label"${style && ` style="${style}"`}>${t}</div>`;
 const seg = (list, on, no = []) => `<div class="seg">${list.map((v) => `<span class="${v === on ? 'on' : no.includes(v) ? 'no' : ''}">${v}</span>`).join('')}</div>`;
 const useg = (list, on, style = '') => `<div class="useg"${style && ` style="${style}"`}>${list.map((v) => `<span${v === on ? ' class="on"' : ''}>${v}</span>`).join('')}</div>`;
@@ -203,6 +203,38 @@ ${label('By model', 'margin-top:8px')}
 <div style="font-size:12px;color:var(--muted)"><b style="display:block;color:var(--text);font-weight:500">Dec 5</b>24 images</div>
 </div></div></div>`)}`);
 
+// ================= Add-ons: a kind is downloaded when it is asked for =================
+// A new install is today's app. Each kind is one row: Add downloads its engine and a first model, Remove deletes them.
+const addon = (name, what, state, act, bar) => `<div class="item addon"><span class="grow"><b>${name}</b><small>${what}</small>${bar == null ? '' : `<div class="bar"><i style="width:${bar}%"></i></div>`}</span><span class="label">${state}</span><span class="vact${act === 'Add' ? '' : ' muted'}">${act}</span></div>`;
+const ADDONS = [['Images', 'Make pictures from a description', 'Added · 30 GB', 'Remove'], ['Speech', 'Read text aloud in a voice you pick', '1.1 of 3 GB', 'Cancel', 37],
+  ['Transcribe', 'Turn a recording into text', 'About 6 GB', 'Add'], ['Video', 'Make short clips from a description', 'About 33 GB', 'Add']];
+add('Models-before.html', 'Before: a new install', W, H, `${nav('Models', TEXT, false)}${page(`<div class="msplit">
+<div class="mleft"><div class="ptitle">Models</div><div class="psub">3 this machine can start, newest first</div><div class="mlist">${label('2× RTX 3090 24 GB')}
+${mitem('Qwen3.6 27B', 'llama.cpp · 128K', { sel: true, tag: 'Running', caps: ['vision', 'think', 'tools'] })}
+${mitem('Gemma 4 26B-A4B', 'vLLM · 256K', { caps: ['vision', 'think', 'tools'] })}
+${mitem('Gemma 4 12B', 'llama.cpp · 128K', { caps: ['vision', 'tools'] })}
+<div class="item more"><span class="grow"><b>More kinds of model</b><small>Images, video, speech, transcription</small></span><span class="vact">Add</span></div></div></div>
+<div class="mright"><div><div class="nname">Qwen3.6 27B</div><div class="nsub">Running · llama.cpp · 128K</div></div>
+<div class="mcaps">${cap('vision', 'Vision')}${cap('think', 'Thinking')}${cap('tools', 'Tool calls')}</div>
+${kv([['Intelligence', '58'], ['C1 speed', '84 tok/s'], ['Context', '128K'], ['GPUs', '2'], ['Download', '17 GB']])}
+<div class="macts">${btn('Stop', 'neg')}${btn('Edit')}</div>
+</div></div>`)}`);
+
+add('Addons.html', 'Add-ons: one row for each kind', W, H, `${nav('Settings', TEXT)}${page(`<div class="ssplit">
+<div class="smenu"><span>Home screen</span><span>Background</span><span class="on">Add-ons</span><span>API endpoints</span><span>Registry</span><span>Hugging Face token</span></div>
+<div><div class="ptitle">Add-ons</div><div class="psub">Local AI starts with text models. Add another kind when you want it.</div>
+<div style="margin-top:20px">${ADDONS.map((a) => addon(...a)).join('')}</div>
+<p class="label" style="margin-top:16px;max-width:560px;line-height:1.6">Adding a kind downloads its engine and a first model picked for this machine. Removing it frees the space and keeps what you made.</p>
+</div></div>`)}`);
+
+add('Create-first.html', 'After: only what you added', W, H, create(`${useg(['Images', `<span style="display:inline-flex;margin-right:6px">${ic('plus', 13)}</span>Add a kind`], 'Images')}
+${mrun('Z-Image Turbo', 'Running · 16 GB')}
+${label('Describe the image')}<div class="box ask">${PROMPT}</div>
+${label('Shape · 1024 × 1024')}${seg(['Square', 'Wide', 'Tall'], 'Square')}
+${label('How many')}${seg([1, 2, 4], 4)}
+<div class="sp"></div>${btn('Generate', 'go full')}<div class="after">4 images · about 12 s</div>`,
+`<div class="rowh"><b>Earlier</b><span class="label">8 images · 71 MB on this machine</span></div>${grid(4, EARLIER.slice(0, 8).map((e) => tile(pic(...e))).join(''))}`, IMG));
+
 // ================= The bar panel =================
 const PW = 360, PH = 640;
 const ptop = (title) => (title ? `<div class="top"><span class="title">${title}</span><span class="x">${ic('close', 16)}</span></div>` : `<div class="top"><div class="mark chip">${DOVE}<span class="who">workstation</span></div><div class="topr chip"><span>${ic('grow')}</span><span>${ic('menu')}</span></div></div>`);
@@ -224,13 +256,18 @@ add('Panel-transcribe.html', 'Panel: transcribe', PW, PH, `<div class="pn">${pto
 <div class="rowh" style="margin-top:4px"><b style="font-size:13px">Recorded just now</b><span class="vact">Copy</span></div>
 <p style="font-size:16px;line-height:1.55">So the plan for tomorrow is simple. We ship the fix in the morning, watch the numbers until noon, and if nothing moves we tell everyone it is done.</p>
 <div class="sp"></div>${btn('Record', 'go full')}${btn('Choose a file', 'full')}</div>`, false);
+add('Panel-addons.html', 'Panel: add-ons', PW, PH, `<div class="pn">${ptop('Add-ons')}
+<div class="label" style="line-height:1.5">Local AI starts with text models. Add another kind when you want it.</div>
+<div>${ADDONS.map(([name, , state, act, bar]) => `<div class="item"><span class="grow"><b>${name}</b><small>${state}</small>${bar == null ? '' : `<div class="bar" style="margin-top:6px"><i style="width:${bar}%"></i></div>`}</span><span class="vact${act === 'Add' ? '' : ' muted'}">${act}</span></div>`).join('')}</div>
+<div class="sp"></div><div class="after">Each one downloads its engine and a first model</div></div>`, false);
 
 // ================= The canvas =================
 const ROWS = [
   ['Create: one layout for every kind', ['Create-images', 'Create-image-open', 'Create-video', 'Create-speech', 'Create-transcribe'], 'Every kind uses the Images layout. Left: the model, one box, at most two choices, one button. Right: what is being made, then what was made earlier.'],
+  ['Add-ons: nothing is there until you add it', ['Models-before', 'Addons', 'Create-first'], 'A new install is today’s app. Adding a kind downloads its engine and a first model. Create then shows that kind, and only that kind. The other rows show a machine with all four added.'],
   ['Text that is written in blocks', ['Explain-diffusion', 'Models-diffusion'], 'A diffusion model is a text model like any other. It gets a mark in the list and one line saying what the mark means. Nothing else changes.'],
   ['The rest of the app', ['Home-image', 'Models-kinds', 'Usage-kinds'], 'One model runs at a time, as today. Home’s button and numbers follow its kind. Models and Usage get a switch for the kind.'],
-  ['In the bar panel', ['Panel-home', 'Panel-images', 'Panel-speech', 'Panel-transcribe'], 'The same screens at panel width.'],
+  ['In the bar panel', ['Panel-home', 'Panel-images', 'Panel-speech', 'Panel-transcribe', 'Panel-addons'], 'The same screens at panel width.'],
 ];
 const canvas = { title: 'Local AI model kinds', boards: {}, order: [], notes: {} };
 let y = 0;

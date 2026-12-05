@@ -214,3 +214,8 @@
 .pn .stat { border-top: 1px solid var(--line); padding-top: 8px; }
 .pn .stat b { font-size: 18px; }
 .sp { flex: 1; }
+
+/* Add-ons: a row for each kind, and the row on Models that leads to them */
+.item.addon { min-height: 68px; gap: 20px; }
+.item.addon .bar { margin-top: 8px; max-width: 300px; }
+.item.more { min-height: 60px; margin-top: 14px; padding: 0 10px; border-bottom: 0; border-top: 1px solid var(--line); }
