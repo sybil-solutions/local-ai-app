@@ -1,0 +1,218 @@
+{
+ "title": "Local AI model kinds",
+ "boards": {
+  "Create-images.html": {
+   "x": 0,
+   "y": 0,
+   "w": 1280,
+   "h": 760,
+   "title": "Create: images"
+  },
+  "Create-image-open.html": {
+   "x": 1360,
+   "y": 0,
+   "w": 1280,
+   "h": 760,
+   "title": "Create: one image, opened"
+  },
+  "Create-video.html": {
+   "x": 2720,
+   "y": 0,
+   "w": 1280,
+   "h": 760,
+   "title": "Create: video"
+  },
+  "Create-speech.html": {
+   "x": 4080,
+   "y": 0,
+   "w": 1280,
+   "h": 760,
+   "title": "Create: speech"
+  },
+  "Create-transcribe.html": {
+   "x": 5440,
+   "y": 0,
+   "w": 1280,
+   "h": 760,
+   "title": "Create: transcribe"
+  },
+  "Models-before.html": {
+   "x": 0,
+   "y": 1120,
+   "w": 1280,
+   "h": 760,
+   "title": "Before: a new install"
+  },
+  "Addons.html": {
+   "x": 1360,
+   "y": 1120,
+   "w": 1280,
+   "h": 760,
+   "title": "Add-ons: one row for each kind"
+  },
+  "Create-first.html": {
+   "x": 2720,
+   "y": 1120,
+   "w": 1280,
+   "h": 760,
+   "title": "After: only what you added"
+  },
+  "Explain-diffusion.html": {
+   "x": 0,
+   "y": 2240,
+   "w": 1280,
+   "h": 760,
+   "title": "Two ways to write"
+  },
+  "Models-diffusion.html": {
+   "x": 1360,
+   "y": 2240,
+   "w": 1280,
+   "h": 760,
+   "title": "Models: a diffusion model"
+  },
+  "Home-image.html": {
+   "x": 0,
+   "y": 3360,
+   "w": 1280,
+   "h": 760,
+   "title": "Home: an image model runs"
+  },
+  "Models-kinds.html": {
+   "x": 1360,
+   "y": 3360,
+   "w": 1280,
+   "h": 760,
+   "title": "Models: by kind"
+  },
+  "Usage-kinds.html": {
+   "x": 2720,
+   "y": 3360,
+   "w": 1280,
+   "h": 760,
+   "title": "Usage: by kind"
+  },
+  "Panel-home.html": {
+   "x": 0,
+   "y": 4480,
+   "w": 360,
+   "h": 640,
+   "title": "Panel: Home, an image model runs"
+  },
+  "Panel-images.html": {
+   "x": 440,
+   "y": 4480,
+   "w": 360,
+   "h": 640,
+   "title": "Panel: images"
+  },
+  "Panel-speech.html": {
+   "x": 880,
+   "y": 4480,
+   "w": 360,
+   "h": 640,
+   "title": "Panel: speech"
+  },
+  "Panel-transcribe.html": {
+   "x": 1320,
+   "y": 4480,
+   "w": 360,
+   "h": 640,
+   "title": "Panel: transcribe"
+  },
+  "Panel-addons.html": {
+   "x": 1760,
+   "y": 4480,
+   "w": 360,
+   "h": 640,
+   "title": "Panel: add-ons"
+  }
+ },
+ "order": [
+  "Create-images.html",
+  "Create-image-open.html",
+  "Create-video.html",
+  "Create-speech.html",
+  "Create-transcribe.html",
+  "Models-before.html",
+  "Addons.html",
+  "Create-first.html",
+  "Explain-diffusion.html",
+  "Models-diffusion.html",
+  "Home-image.html",
+  "Models-kinds.html",
+  "Usage-kinds.html",
+  "Panel-home.html",
+  "Panel-images.html",
+  "Panel-speech.html",
+  "Panel-transcribe.html",
+  "Panel-addons.html"
+ ],
+ "notes": {
+  "t0": {
+   "x": 0,
+   "y": -240,
+   "text": "Create: one layout for every kind",
+   "kind": "title1"
+  },
+  "n0": {
+   "x": -360,
+   "y": 0,
+   "w": 280,
+   "text": "Every kind uses the Images layout. Left: the model, one box, at most two choices, one button. Right: what is being made, then what was made earlier.",
+   "fill": "gray"
+  },
+  "t1": {
+   "x": 0,
+   "y": 880,
+   "text": "Add-ons: nothing is there until you add it",
+   "kind": "title1"
+  },
+  "n1": {
+   "x": -360,
+   "y": 1120,
+   "w": 280,
+   "text": "A new install is today’s app. Adding a kind downloads its engine and a first model. Create then shows that kind, and only that kind. The other rows show a machine with all four added.",
+   "fill": "gray"
+  },
+  "t2": {
+   "x": 0,
+   "y": 2000,
+   "text": "Text that is written in blocks",
+   "kind": "title1"
+  },
+  "n2": {
+   "x": -360,
+   "y": 2240,
+   "w": 280,
+   "text": "A diffusion model is a text model like any other. It gets a mark in the list and one line saying what the mark means. Nothing else changes.",
+   "fill": "gray"
+  },
+  "t3": {
+   "x": 0,
+   "y": 3120,
+   "text": "The rest of the app",
+   "kind": "title1"
+  },
+  "n3": {
+   "x": -360,
+   "y": 3360,
+   "w": 280,
+   "text": "One model runs at a time, as today. Home’s button and numbers follow its kind. Models and Usage get a switch for the kind.",
+   "fill": "gray"
+  },
+  "t4": {
+   "x": 0,
+   "y": 4240,
+   "text": "In the bar panel",
+   "kind": "title1"
+  },
+  "n4": {
+   "x": -360,
+   "y": 4480,
+   "w": 280,
+   "text": "The same screens at panel width.",
+   "fill": "gray"
+  }
+ }
+}
