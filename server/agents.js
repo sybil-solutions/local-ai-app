@@ -42,6 +42,20 @@ const HARNESSES = {
   // Hermes is not on npm: its own installer sets it up (without the questions it asks in a terminal), and it updates itself.
   hermes: { name: 'Hermes', needs: 'chat', self: 'update', script: HERMES, releases: 'NousResearch/hermes-agent', paths: HERMES_AT, build: (t) => openai(t.url, t.model) },
   copilot: { name: 'GitHub Copilot', needs: 'chat', npm: '@github/copilot', build: (t) => ({ env: { COPILOT_PROVIDER_BASE_URL: `${t.url}/v1`, COPILOT_PROVIDER_API_KEY: 'local' }, args: ['--model', t.model] }) },
+  // Crush and Grok read their models from a settings folder. Each is given one of this app's own (agents/crush,
+  // agents/grok) holding the one model, so the copy you set up yourself, with its keys and history, is never touched.
+  crush: { name: 'Crush', needs: 'chat', npm: '@charmland/crush', build: (t) => {
+    const home = settingsFor('crush', 'crush.json', JSON.stringify({ providers: { 'local-ai': { type: 'openai-compat', name: 'Local AI', base_url: `${t.url}/v1`, api_key: 'local',
+      models: [{ id: t.model, name: t.name || t.model, context_window: t.ctx || WINDOW, default_max_tokens: Math.min(8192, t.ctx || WINDOW), supports_attachments: !!t.vision }] } },
+    models: { large: { provider: 'local-ai', model: t.model }, small: { provider: 'local-ai', model: t.model } } }, null, 2));
+    return { env: { CRUSH_GLOBAL_CONFIG: home, CRUSH_GLOBAL_DATA: home }, args: [] };
+  } },
+  // Grok is told the key's name (env_key), never the key; `--model` is the name its settings give the model.
+  grok: { name: 'Grok', needs: 'chat', npm: '@xai-official/grok', build: (t) => {
+    const home = settingsFor('grok', 'config.toml', ['[models]', 'default = "local-ai"', '[features]', 'remote_fetch = false', 'telemetry = false', '[model.local-ai]',
+      `model = ${JSON.stringify(t.model)}`, `base_url = ${JSON.stringify(`${t.url}/v1`)}`, `context_window = ${t.ctx || WINDOW}`, 'env_key = "XAI_API_KEY"', ''].join('\n'));
+    return { env: { GROK_HOME: home, XAI_API_KEY: 'local' }, args: ['--model', 'local-ai'] };
+  } },
   // Desktop apps, not terminal programs. Each is opened its own way (`open`, further down) and updates itself.
   // T3 Code is installed from its download page, and puts its `t3` command where it is looked for.
   t3: { name: 'T3 Code', needs: 'chat', site: 'https://github.com/pingdotgg/t3code/releases/latest', paths: [join(homedir(), '.t3', 'bin', 't3')], open: (...args) => openT3(binOf('t3'), ...args) },
@@ -55,6 +69,13 @@ const HARNESSES = {
     } },
 };
 const bundled = (id) => HARNESSES[id].bundles?.find((p) => existsSync(p)) || null;
+// An agent's settings folder inside this app's own, with one file written into it. Only this user can read it.
+function settingsFor(agent, file, text) {
+  const home = at('agents', agent);
+  mkdirSync(home, { recursive: true, mode: 0o700 });
+  writeFileSync(join(home, file), text, { mode: 0o600 });
+  return home;
+}
 
 let cached = { at: 0, found: new Set() };
 
@@ -75,7 +96,7 @@ const updater = (id) => { const h = HARNESSES[id]; return bundled(id) ? null : h
 // Agents Omarchy installs with mise. A mise-managed copy is not moved by its own updater or a global npm install:
 // `claude update` leaves it alone and npm installs a second copy the mise shim still shadows. Updating it means
 // mise, whose tool name is not always the command's (omp is oh-my-pi; dsh is an npm-backed tool).
-const MISE = { pi: 'pi', omp: 'oh-my-pi', claude: 'claude', codex: 'codex', opencode: 'opencode', copilot: 'copilot', dsh: 'npm:@deepseek-ai/dsh' };
+const MISE = { pi: 'pi', omp: 'oh-my-pi', claude: 'claude', codex: 'codex', opencode: 'opencode', copilot: 'copilot', crush: 'crush', grok: 'npm:@xai-official/grok', dsh: 'npm:@deepseek-ai/dsh' };
 async function miseTool(id) {
   const where = (await inShell(`command -v ${q(id)}`, 8000)).stdout.trim();
   return MISE[id] && /(^|\/)mise\//.test(where) ? MISE[id] : null;

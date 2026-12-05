@@ -1,6 +1,8 @@
 #!/bin/sh
 # A stand-in for nvidia-smi, for the tests: two idle 24 GB cards. With -l it keeps printing them, as the real one does,
 # until whoever reads it goes away. Each start is tallied, so a test can see how often it was started.
+# FAKE_NO_NVIDIA is a machine with no NVIDIA card: there is no nvidia-smi to answer.
+[ -n "$FAKE_NO_NVIDIA" ] && exit 127
 cards() {
   echo "0, Smoke Test GPU, 24576, 300, 0, 20.5, 35"
   echo "1, Smoke Test GPU, 24576, 300, 0, 20.5, 35"

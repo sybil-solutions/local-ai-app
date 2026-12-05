@@ -1,7 +1,8 @@
-// The machine's GPUs and their memory: NVIDIA cards from nvidia-smi, Intel Arc cards from lspci (Linux), or the one
-// chip of an Apple silicon Mac.
+// The machine's GPUs and their memory: NVIDIA cards from nvidia-smi, Intel Arc and AMD cards from lspci (Linux), or the
+// one chip of an Apple silicon Mac. A Linux machine with none of them has its processor (engine.js adds it).
 import { spawn } from 'node:child_process';
 import { readdirSync, readFileSync, realpathSync } from 'node:fs';
+import { freemem, totalmem } from 'node:os';
 import { basename, join } from 'node:path';
 import { run } from './util.js';
 
@@ -28,12 +29,12 @@ async function readApple() {
   return [{ index: 0, name: chip.name, total: chip.total, used: memory.used, util: null, power: null, temp: null, unified: true }];
 }
 
-// The machine's RAM in MiB, from /proc/meminfo, as { total, used }.
+// The machine's RAM in MiB, as { total, used }: from /proc/meminfo, and where there is none, from what Node is told.
 function systemMemory() {
   try {
     const text = readFileSync('/proc/meminfo', 'utf8'), kb = (key) => +(new RegExp(`^${key}:\\s+(\\d+)`, 'm').exec(text)?.[1] || 0);
     return { total: Math.round(kb('MemTotal') / 1024), used: Math.round((kb('MemTotal') - kb('MemAvailable')) / 1024) };
-  } catch { return null; }
+  } catch { return { total: Math.round(totalmem() / 1048576), used: Math.round((totalmem() - freemem()) / 1048576) }; }
 }
 
 // One line of nvidia-smi's answer as a GPU: { index, name, total, used, util, power, temp }, memory in MiB.
@@ -120,13 +121,90 @@ async function readIntel(first) {
   }
   return gpus;
 }
+
+// AMD cards, on Linux. lspci lists them, and the amdgpu driver says the rest under /sys: how much memory the card has
+// and how much is in use, how busy it is, its temperature and its power. Nothing of AMD's own has to be installed for
+// that (no amd-smi, no ROCm), so a card that only runs Vulkan engines is found too.
+// lspci names the chip, which several cards share ("Navi 31 [Radeon RX 7900 XT/7900 XTX/7900 GRE/7900M XT]"). The
+// name a card is sold under is in the table Mesa's own tools use (libdrm's amdgpu.ids), by the card's device and
+// revision numbers. Where that table is missing or does not know the card, every name lspci gives is kept (`names`)
+// and the card's memory tells them apart (recipes.js).
+// A card whose own memory is under 4 GB is part of the processor and uses the machine's RAM (`shared`). A processor's
+// graphics can also be given a large share of the RAM in the BIOS, which then counts as the card's own: `vram` is
+// what the driver reports and `ram` the machine's, so a card the registry knows to be of this kind is sized by both.
+// LOCAL_AI_SYS and LOCAL_AI_AMD_IDS are where the driver's files and that table are; the tests point them at their own.
+const SYS = process.env.LOCAL_AI_SYS || '/sys/bus/pci/devices';
+const AMD_IDS = process.env.LOCAL_AI_AMD_IDS || '/usr/share/libdrm/amdgpu.ids';
+// The names in lspci's brackets, each written out in full: "Radeon RX 7900 XT/7900 XTX" is two cards.
+const spelled = (text) => {
+  const parts = text.split('/').map((s) => s.trim()).filter(Boolean), lead = /^(.*?)\s*\S*\d/.exec(parts[0] || '')?.[1] || '';
+  return parts.map((part, i) => (i && lead && !/^Radeon/i.test(part) ? `${lead} ${part}` : part));
+};
+// What `lspci -D -v -d 1002:` printed, as the AMD cards in it: { address, names }.
+export function amdCards(text) {
+  return text.split(/\n(?=\S)/).map((block) => {
+    const [, address, kind, chip] = /^(\S+) ([^:]+): Advanced Micro Devices, Inc\. \[AMD\/ATI\] ([^\n]*)/.exec(block) || [];
+    if (!address || !/VGA|Display|3D/.test(kind)) return null;
+    const named = /\[([^\]]+)\]/.exec(chip)?.[1];
+    return { address, names: named ? spelled(named).map((n) => `AMD ${n}`) : [`AMD ${chip.replace(/\s*\(rev \w+\)\s*$/, '')}`] };
+  }).filter(Boolean).sort((a, b) => a.address.localeCompare(b.address));
+}
+// libdrm's table as text, and the name it has for a device and revision ("744C", "C8"): `AMD Radeon RX 7900 XTX`.
+export const amdName = (table, device, revision) => new RegExp(`^${device},\\s*${revision},\\s*(.+?)\\s*$`, 'im').exec(table)?.[1] || null;
+let amd = { at: 0, cards: [], table: '' };
+const sysText = (address, file) => { try { return readFileSync(join(SYS, address, file), 'utf8').trim(); } catch { return null; } };
+const sysNum = (address, file) => { const v = sysText(address, file); return v !== null && Number.isFinite(+v) ? +v : null; };
+const hex = (v) => (v ? v.replace(/^0x/i, '').toUpperCase() : null);
+function amdMonitor(address) { // temperature and power, from the driver's hardware monitor
+  try {
+    const dir = join(SYS, address, 'hwmon'), mon = join(dir, readdirSync(dir)[0]), read = (f) => { try { return +readFileSync(join(mon, f), 'utf8'); } catch { return null; } };
+    const temp = read('temp1_input'), power = read('power1_average') ?? read('power1_input');
+    return { temp: temp === null ? null : Math.round(temp / 1000), power: power === null ? null : Math.round(power / 1e5) / 10 };
+  } catch { return { temp: null, power: null }; }
+}
+async function readAmd(first) {
+  if (Date.now() - amd.at > 60000) {
+    const out = await run('lspci', ['-D', '-v', '-d', '1002:'], { timeout: 8000 });
+    let table = '';
+    try { table = readFileSync(AMD_IDS, 'utf8'); } catch { /* no libdrm table: lspci's names are used */ }
+    amd = { at: Date.now(), cards: out.code ? [] : amdCards(out.stdout), table };
+  }
+  const gpus = [];
+  for (const c of amd.cards) {
+    const link = `pci-${c.address}-render`;
+    let node;
+    try { node = realpathSync(join(DRI, 'by-path', link)); } catch { continue; } // no render node: its driver is not loaded
+    const sold = amdName(amd.table, hex(sysText(c.address, 'device')), hex(sysText(c.address, 'revision')));
+    const bytes = sysNum(c.address, 'mem_info_vram_total'), vram = bytes === null ? 0 : Math.round(bytes / 2 ** 20), usedBytes = sysNum(c.address, 'mem_info_vram_used');
+    const own = vram >= 4096, ram = systemMemory();
+    gpus.push({ index: first + gpus.length, name: sold || c.names[0], ...(sold ? {} : { names: c.names }), total: own ? vram : ram?.total ?? 0,
+      used: own ? (usedBytes === null ? null : Math.round(usedBytes / 2 ** 20)) : ram?.used ?? null, util: sysNum(c.address, 'gpu_busy_percent'), ...amdMonitor(c.address),
+      backend: 'amd', node, link, vram, ram: ram?.total ?? 0, ...(own ? {} : { shared: true }) });
+  }
+  return gpus;
+}
+
+// The processor, as the one thing a machine with no card can run a model on: small models, slowly, in the machine's
+// RAM. Only an x86-64 processor with AVX2, which is what the registry's processor recipes were tested on and what
+// their engine is built for. It has no number of its own among the cards until it is added to them.
+// LOCAL_AI_CPUINFO is the file that describes the processor; the tests point it at their own.
+let avx2 = null;
+export function readCpu() {
+  if (process.platform !== 'linux' || process.arch !== 'x64') return null;
+  if (avx2 === null) { try { avx2 = /^flags\s*:.*\bavx2\b/m.test(readFileSync(process.env.LOCAL_AI_CPUINFO || '/proc/cpuinfo', 'utf8')); } catch { avx2 = false; } }
+  const ram = avx2 ? systemMemory() : null;
+  return ram ? { name: 'x86-64 CPU (AVX2)', total: ram.total, used: ram.used, util: null, power: null, temp: null, backend: 'cpu', shared: true } : null;
+}
+
 // The render node's name (renderD128), which is how a container that was given the card names it.
 export const nodeName = (gpu) => basename(gpu.node);
 
 // Each GPU as { index, name, total, used, util, power, temp } with memory in MiB. No GPUs is an empty list. An Intel
-// card also has `backend`, its render `node` and the name of the `link` to it under /dev/dri/by-path.
+// or AMD card also has `backend`, its render `node` and the name of the `link` to it under /dev/dri/by-path.
 export async function readGpus() {
   if (APPLE) return readApple();
   const nvidia = await readNvidia();
-  return process.platform === 'linux' || process.env.LOCAL_AI_DRI ? [...nvidia, ...(await readIntel(nvidia.length))] : nvidia;
+  if (process.platform !== 'linux' && !process.env.LOCAL_AI_DRI) return nvidia;
+  const intel = await readIntel(nvidia.length);
+  return [...nvidia, ...intel, ...(await readAmd(nvidia.length + intel.length))];
 }

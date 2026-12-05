@@ -7,11 +7,12 @@ import { join } from 'node:path';
 import { containerLogs, isHeld, launchContainer, stopContainer, sweepContainers } from './containers.js';
 import { docker } from './dockercmd.js';
 import { discover } from './discovery.js';
-import { readGpus } from './gpus.js';
+import { readCpu, readGpus } from './gpus.js';
 import { adoptHosts, checkHost, hostLog, launchHost, stopHost } from './hosts.js';
-import { blocked, cardFor, find, fitsCard, label, shortNow } from './recipes.js';
+import { blocked, cardFor, find, fitsCard, label, reachOf, shortNow } from './recipes.js';
 import { freeGpus, runs, setFailed, status, update } from './runs.js';
 import { loadSeconds } from './speed.js';
+import * as telemetry from './telemetry.js';
 import * as usage from './usage.js';
 import * as studio from './studio.js';
 import { config, ENGINE_HOST, event, fail, HOST, PORT, run, saveConfig } from './util.js';
@@ -32,7 +33,7 @@ const portFree = (port) => new Promise((done) => {
 async function launch(r, recipe) {
   const { signal } = r.abort;
   try {
-    await weights.download(recipe.launch, signal, (fields) => update(r, fields));
+    if (await weights.download(recipe.launch, signal, (fields) => update(r, fields))) telemetry.record('downloaded');
     await (r.host ? launchHost(r, recipe, signal) : launchContainer(r, recipe, signal));
   } catch (e) {
     if (!signal.aborted) { setFailed(r, e.message); r.abort.abort(); }
@@ -59,7 +60,7 @@ async function begin(id, picked) {
   const need = recipe.launch.cards || 1;
   const free = freeGpus().filter((g) => fitsCard(recipe, cardFor(g))).map((g) => g.index);
   const gpus = picked?.length ? picked : free.slice(0, need);
-  if (gpus.length !== need || new Set(gpus).size !== need || gpus.some((g) => !free.includes(g))) fail(409, `Needs ${need} free GPU${need > 1 ? 's' : ''}; ${free.length} free`);
+  if (gpus.length !== need || new Set(gpus).size !== need || gpus.some((g) => !free.includes(g))) fail(409, reachOf(recipe) === 'cpu' ? 'Another model is running on the processor' : `Needs ${need} free GPU${need > 1 ? 's' : ''}; ${free.length} free`);
   const r = { id: port, recipe: id, host, name: label(id), url: `http://${ENGINE_HOST}:${port}`, gpus, phase: 'queued', detail: 'Queued', progress: null, error: null, since: Date.now(), busy: true, abort: new AbortController(), apis: null, stats: null, misses: 0 };
   runs.set(port, r);
   config.last = id;
@@ -129,13 +130,22 @@ export async function startDocker() {
   return fail(500, 'Could not start Docker. Start it yourself, then come back');
 }
 
+// A machine with no card the registry has models for runs them on its processor instead, which is listed after its
+// cards. It stays listed while a model runs on it, whatever is found afterwards.
+function withProcessor(gpus) {
+  const cpu = readCpu(), was = status.gpus.find((g) => g.backend === 'cpu');
+  if (!cpu) return gpus;
+  const held = was && [...runs.values()].some((r) => r.phase !== 'failed' && r.gpus.includes(was.index));
+  return held || !gpus.some((g) => cardFor(g)) ? [...gpus, { index: gpus.length, ...cpu }] : gpus;
+}
+
 // One look at everything, every two seconds: the GPUs, each host run, Docker, and the models started elsewhere.
 let ticking = false;
 export async function tick() {
   if (ticking) return;
   ticking = true;
   try {
-    status.gpus = await readGpus();
+    status.gpus = withProcessor(await readGpus());
     const listedAt = Date.now();
     await adoptHosts();
     await Promise.all([...runs.values()].filter((r) => r.host).map(checkHost));

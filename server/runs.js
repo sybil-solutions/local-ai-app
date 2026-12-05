@@ -1,5 +1,6 @@
 // The runs: every model this machine is running or starting, the GPUs, and Docker's state. The other engine files
 // (containers, hosts, discovery, health) all read and change runs through here, and say so with update().
+import * as telemetry from './telemetry.js';
 import { event } from './util.js';
 
 export const runs = new Map();
@@ -19,6 +20,8 @@ export const update = (r, fields) => { Object.assign(r, fields); changed(); };
 const FAILURES = [
   [/out of memory|OutOfMemory|CUBLAS|failed to allocate|Not enough GPU memory/i, 'Ran out of room', 'Too big for the free GPU memory'],
   [/nvidia-container|runtime.*nvidia|libnvidia/i, 'GPU not reaching Docker', 'Install the NVIDIA container toolkit'],
+  [/computes with AMD.s ROCm|\/dev\/kfd|HSA_STATUS_ERROR|No ROCm|amdgpu.*(not loaded|not found)/i, 'GPU not reaching Docker', 'ROCm is not set up for the AMD card'],
+  [/ggml_vulkan: no devices|vulkan.*no (suitable |physical )?devices? found/i, 'GPU not reaching Docker', 'The engine found no Vulkan card'],
   [/driver.*(old|version|mismatch)|Failed to initialize NVML/i, 'Driver problem', 'Update your NVIDIA driver'],
   [/Engine stopped/, 'Stopped', 'It quit on its own'],
   [/within 2 hours/, 'Never woke up', 'Gave up after 2 hours'],
@@ -34,6 +37,7 @@ function classify(text) {
 }
 
 export function setFailed(r, error, logs = '') {
+  if (!r.external && !r.readyAt) telemetry.record('failed');
   update(r, { phase: 'failed', error, failure: classify(`${logs}\n${error}`), detail: null, progress: null, busy: false });
   event('error', 'run.failed', { id: r.id, recipe: r.recipe, error });
 }

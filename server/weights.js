@@ -120,6 +120,7 @@ export const onDisk = (launch) => weightsOf(launch).every((w) => existsSync(w.pa
 // Fetches whatever the recipe's weights still need. report() is told the phase, the detail line and the progress.
 const busy = new Map(); // one download at a time per folder, because two recipes can share the same weights
 export async function download(launch, signal, report) {
+  let fetched = false;
   for (const w of weightsOf(launch)) {
     if (w.path) { if (!existsSync(w.path)) throw new Error(`Weights folder ${w.path} does not exist`); continue; }
     const dest = weightDir(w), marker = markerOf(w);
@@ -133,11 +134,13 @@ export async function download(launch, signal, report) {
       const there = candidate(w), differs = there && await matches(w, there, signal, report);
       if (there && !differs) return;
       try { await fetchAll(w, dest, signal, report); } catch (e) { throw differs && !signal.aborted ? new Error(`${e.message}. The copy in ${there} was not used: ${differs}`) : e; }
+      fetched = true;
       writeFileSync(marker, new Date().toISOString());
     })();
     busy.set(dest, job);
     try { await job; } finally { busy.delete(dest); }
   }
+  return fetched;
 }
 
 // The files of the repo that the recipe needs, as Hugging Face lists them at the pinned commit.

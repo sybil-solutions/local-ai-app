@@ -26,6 +26,12 @@ const PORT = 28700 + Math.floor(Math.random() * 400) * 2; // run ports are PORT+
 const APPLE = process.platform === 'darwin' && process.arch === 'arm64';
 const DRI = join(HOME, 'dri'); // where a server under test looks for Intel cards' render nodes: empty, until a test makes some
 process.env.LOCAL_AI_DRI = DRI;
+// The same for AMD cards: what their driver says (SYS), libdrm's table of their names, and ROCm's compute device. And
+// the file that describes the processor, which has no AVX2 until a test gives it some, so no test before that one
+// finds a processor to run models on.
+const SYS = join(HOME, 'sys'), AMD_IDS = join(HOME, 'amdgpu.ids'), KFD = join(HOME, 'kfd'), CPUINFO = join(HOME, 'cpuinfo');
+Object.assign(process.env, { LOCAL_AI_SYS: SYS, LOCAL_AI_AMD_IDS: AMD_IDS, LOCAL_AI_KFD: KFD, LOCAL_AI_CPUINFO: CPUINFO });
+writeFileSync(CPUINFO, 'processor\t: 0\nflags\t\t: fpu sse sse2 avx\n');
 // Omarchy's folders, as on a machine that runs Omarchy, in the test's own home: a server under test writes its
 // record for Omarchy's Agents panel here, never into the folders of the machine it runs on.
 const OMARCHY = join(HOME, 'xdg-state', 'omarchy', 'agents', 'usage');
@@ -37,10 +43,11 @@ const failures = [];
 const check = (name, ok, detail = '') => { console.log(`${ok ? 'ok  ' : 'FAIL'} ${name}${ok || !detail ? '' : ` (${detail})`}`); if (!ok) failures.push(name); };
 const until = async (what, fn, ms) => {
   const end = Date.now() + ms;
+  let why = ''; // what the last look said was wrong, if it said anything: a wait that runs out says that too
   for (;;) {
-    const v = await fn().catch(() => null);
+    const v = await fn().catch((e) => { why = e.message; return null; });
     if (v) return v;
-    if (Date.now() > end) throw new Error(`timed out after ${ms / 1000}s waiting for ${what}`);
+    if (Date.now() > end) throw new Error(`timed out after ${ms / 1000}s waiting for ${what}${why ? `: ${why}` : ''}`);
     await sleep(500);
   }
 };
@@ -159,6 +166,13 @@ if (APPLE) {
   catalog.recipes[TAMPERED] = { card: 'smoke-chip', model: 'tampered-1', engine: 'mlx', launch: launch(`${script}\nimport os  # changed after it was hashed\n`), proof: [{ tps: 10 }] };
 }
 const registry = await serve(() => [200, catalog]);
+// The public usage collector's stand-in: it records exactly what the app would send, with no Cloudflare or real user
+// data involved. Delivery is driven through the authenticated send-now route rather than by racing the daily timer.
+const appReports = [];
+const appUsage = await serve((req, body) => {
+  if (req.method === 'POST' && req.url === '/v1/local-ai-app/report') { appReports.push(JSON.parse(body)); return [204, '', 'text/plain']; }
+  return [404, { error: 'not found' }];
+});
 // A proxy in front of cloud models: answers /v1/models with several, has no engine counters. Not a model running here.
 const proxy = await serve((req) => (req.url === '/v1/models' ? [200, { data: [{ id: 'cloud-a' }, { id: 'cloud-b' }] }] : [404, { error: 'not found' }]));
 // Local Studio's gateway in front of an engine with no counters: its /metrics has only its own numbers, and it keeps
@@ -202,10 +216,26 @@ const controller = process.platform === 'linux' && spawn(process.execPath, ['-e'
 const STUDIO_PORT = controller ? +(await new Promise((done) => controller.stdout.once('data', (d) => done(String(d).trim())))) : 0;
 
 // The app itself.
+// AMD cards the registry has tested: one with ROCm, one whose only recipe is a Vulkan engine, and a processor's
+// graphics that uses the machine's RAM, in a size every machine has and in one no machine has. And the processor.
+const ROCM = 'smoke/xtx/rocm.docker', VULKAN = 'smoke/xt/vulkan.docker', APU = 'smoke/apu/vulkan.docker', APU_HUGE = 'smoke/apu-huge/vulkan.docker', ON_CPU = 'smoke/cpu/small.docker', ON_CPU_WIDE = 'smoke/cpu/wide.docker';
+catalog.cards['smoke-xtx'] = { name: 'AMD Radeon RX 7900 XTX', vram_gb: 24, backend: 'amd-rocm', match: { names: ['rx7900xtx'] } };
+catalog.cards['smoke-xt'] = { name: 'AMD Radeon RX 7900 XT', vram_gb: 20, backend: 'amd-rocm', match: { names: ['rx7900xt'] } };
+catalog.cards['smoke-apu'] = { name: 'AMD Radeon 8060S Graphics', vram_gb: 2, backend: 'amd-vulkan', match: { names: ['8060s'], unifiedMemory: true } };
+catalog.cards['smoke-apu-huge'] = { name: 'AMD Radeon 8060S Graphics', vram_gb: 65536, backend: 'amd-vulkan', match: { names: ['8060s', '8060sgraphics'], unifiedMemory: true } };
+catalog.cards['x86-64-avx2-cpu'] = { name: 'x86-64 CPU (AVX2)', vram_gb: 0, backend: 'cpu', match: { names: ['x8664avx2cpu'] } };
+const reds = (model, card, backend, needs) => ({ card, model, engine: backend === 'amd-rocm' ? 'vllm' : 'llama.cpp', proof: [{ tps: 20 }], launch: { image: PINNED, port: 8000, cards: 1, seqs: 1, ctx: 8192, backend, shm: '8g', args: ['--model', 'x'], ...(needs ? { needs } : {}) } });
+catalog.recipes[ROCM] = reds('red-1', 'smoke-xtx', 'amd-rocm');
+catalog.recipes[VULKAN] = reds('red-2', 'smoke-xt', 'amd-vulkan');
+catalog.recipes[APU] = reds('red-3', 'smoke-apu', 'amd-vulkan');
+catalog.recipes[APU_HUGE] = reds('red-4', 'smoke-apu-huge', 'amd-vulkan');
+catalog.recipes[ON_CPU] = reds('small-1', 'x86-64-avx2-cpu', 'cpu', { host_ram_gb: 0.1, cpus: 1 });
+catalog.recipes[ON_CPU_WIDE] = reds('small-2', 'x86-64-avx2-cpu', 'cpu', { cpus: 100000 });
 const logFile = join(HOME, 'server.log');
 let server = null, log = '';
 // `nvidia: true` starts it as on an NVIDIA machine: the stand-in nvidia-smi and docker come first on the PATH.
-// `arc: true` gives that machine Intel Arc cards as well: the stand-in lspci names the ones in lspci.txt.
+// `arc: true` gives that machine Intel Arc or AMD cards as well: the stand-in lspci names the ones in lspci.txt.
+// `bare: true` takes its NVIDIA cards away: the stand-in nvidia-smi is not there to answer.
 // A stand-in `pi` on PATH so POST /api/open can be tested without a real agent or terminal window.
 const AGENT_BIN = join(HOME, 'agent-bin');
 mkdirSync(AGENT_BIN, { recursive: true });
@@ -213,12 +243,13 @@ writeFileSync(join(AGENT_BIN, 'pi'), '#!/bin/sh\necho "pi 9.9.9"\n');
 chmodSync(join(AGENT_BIN, 'pi'), 0o755);
 
 const FAKE_DOCKER = join(HOME, 'docker'), THERE_DOCKER = join(HOME, 'docker-second');
-function startServer({ nvidia = false, arc = false } = {}) {
+function startServer({ nvidia = false, arc = false, bare = false } = {}) {
   server = spawn(process.execPath, [join(ROOT, 'server', 'index.js')], { cwd: ROOT, env: { ...process.env, PI_CODING_AGENT_DIR: join(HOME, 'pi'), LOCAL_AI_HOME: HOME, LOCAL_AI_PORT: String(PORT), LOCAL_AI_SHARE: '0', LOCAL_AI_TERMINAL: 'none', LOCAL_AI_STAND_INS: '1', HF_HOME: join(HOME, 'hf'), LOCAL_STUDIO_PORT: String(STUDIO_PORT || 1),
     HF_ENDPOINT: `http://127.0.0.1:${hf.address().port}`, LOCAL_AI_MODELS: `${join(HOME, 'models')}:${HAVE}`, // downloads go to the first folder; the second holds weights already here
     LOCAL_AI_REGISTRY: `http://127.0.0.1:${registry.address().port}/catalog.json`,
+    LOCAL_AI_USAGE_URL: `http://127.0.0.1:${appUsage.address().port}/v1/local-ai-app/report`, LOCAL_AI_TELEMETRY_INITIAL_MS: '3600000',
     PATH: `${nvidia ? `${join(ROOT, 'tests', 'stand-ins', 'bin')}:` : ''}${AGENT_BIN}:${process.env.PATH}`,
-    ...(nvidia ? { LOCAL_AI_GPU: 'nvidia', FAKE_DOCKER_DIR: FAKE_DOCKER } : {}), ...(arc ? { FAKE_LSPCI: join(HOME, 'lspci.txt') } : {}) }, stdio: ['ignore', 'pipe', 'pipe'] });
+    ...(nvidia ? { LOCAL_AI_GPU: 'nvidia', FAKE_DOCKER_DIR: FAKE_DOCKER } : {}), ...(arc ? { FAKE_LSPCI: join(HOME, 'lspci.txt') } : {}), ...(bare ? { FAKE_NO_NVIDIA: '1' } : {}) }, stdio: ['ignore', 'pipe', 'pipe'] });
   server.stdout.on('data', (b) => { log += b; });
   server.stderr.on('data', (b) => { log += b; });
   return until('the server to answer', async () => (await fetch(`http://127.0.0.1:${PORT}/api/health`, { signal: AbortSignal.timeout(2000) })).ok, 30000);
@@ -236,6 +267,8 @@ async function api(path, { method = 'GET', body, auth = true } = {}) {
   return { status: res.status, json: await res.json().catch(() => null) };
 }
 const state = async () => (await api('/api/state')).json;
+// Starts a recipe and gives the run's id. A start that is refused stops the test with the reason, not a minute later with none.
+const begins = async (recipe) => { const r = await api('/api/runs', { method: 'POST', body: { recipe } }); if (!Number.isInteger(r.json?.id)) throw new Error(`${recipe} was not started: ${r.json?.error || r.status}`); return r.json.id; };
 // A raw request, so the Host header and the path go out exactly as written.
 const raw = (path, host) => new Promise((done, failed) => {
   const req = request({ host: '127.0.0.1', port: PORT, path, headers: { host: host || `127.0.0.1:${PORT}` } }, (res) => { let b = ''; res.on('data', (c) => { b += c; }); res.on('end', () => done({ status: res.statusCode, body: b, headers: res.headers })); });
@@ -254,7 +287,7 @@ async function cleanup() {
   for (const dir of [FAKE_DOCKER, THERE_DOCKER]) { try { for (const f of readdirSync(dir).filter((x) => x.endsWith('.json'))) pids.push(JSON.parse(readFileSync(join(dir, f), 'utf8')).pid); } catch { /* the Docker path never ran */ } }
   try { pids = pids.concat(Object.values(JSON.parse(readFileSync(join(HOME, 'hosts.json'), 'utf8'))).map((h) => h.pid)); } catch { /* none started */ }
   for (const pid of pids) if (pid && alive(pid)) { try { process.kill(-pid, 'SIGKILL'); } catch { /* gone */ } }
-  outside.close(); registry.close(); proxy.close(); studio.close(); twin.close(); hf.close(); if (controller) controller.kill();
+  outside.close(); registry.close(); appUsage.close(); proxy.close(); studio.close(); twin.close(); hf.close(); if (controller) controller.kill();
   writeFileSync(logFile, log);
   if (failures.length) console.log(`\n--- server log (last 60 lines) ---\n${log.trim().split('\n').slice(-60).join('\n')}`);
   rmSync(HOME, { recursive: true, force: true });
@@ -602,11 +635,21 @@ try {
   // says its name, while it loads. Once the model is ready it is the one shown, once.
   const front = await serve((req) => (req.url === '/v1/models' ? [200, { data: [{ id: 'fake-engine', owned_by: 'local-ai-tests' }] }] : req.url === '/metrics' ? [200, 'local_studio_uptime_seconds 1', 'text/plain'] : [404, { error: 'not found' }]));
   const fronted = await until('the proxy to be found', async () => (await state()).runs.find((r) => r.id === front.address().port), 45000).catch(() => null);
+  check('anonymous usage reporting is off by default and has sent nothing', appReports.length === 0 && (await state()).reporting?.enabled === false);
+  await api('/api/settings', { method: 'POST', body: { usageReporting: true } });
   const begun = await api('/api/runs', { method: 'POST', body: { recipe: DOCKED } });
   check('starts the container recipe', Number.isInteger(begun.json?.id), JSON.stringify(begun));
   const cid = begun.json.id;
   const up = await until('the container to be ready', async () => { const r = (await state()).runs.find((x) => x.id === cid); if (r?.phase === 'failed') throw new Error(r.error); return r?.phase === 'ready' && r; }, 60000);
   check('the container run is ready and serves its model', up.served === 'fake-engine' && !up.host && !up.external);
+  const sentReport = await api('/api/telemetry/report', { method: 'POST' });
+  const appReport = appReports.at(-1);
+  check('a consented report carries only coarse anonymous usage, with a one-time batch id', sentReport.json?.sent === true && appReports.length === 1 && /^[0-9a-f]{32}$/.test(appReport?.report || '')
+    && appReport.schema === 1 && appReport.running >= 1 && appReport.launched === true && appReport.actions.started === 1
+    && !['id', 'install_id', 'model', 'agent', 'folder', 'hardware', 'hw', 'tokens', 'machine', 'hostname', 'tailscale'].some((k) => k in appReport), JSON.stringify(appReport));
+  await api('/api/settings', { method: 'POST', body: { usageReporting: false } });
+  const afterOptOut = appReports.length, refusedReport = await api('/api/telemetry/report', { method: 'POST' });
+  check('turning reporting off stops delivery', (await state()).reporting?.enabled === false && refusedReport.json?.sent === false && appReports.length === afterOptOut);
   const once = await until('the proxy to give way to the model', async () => !(await state()).runs.some((r) => r.id === front.address().port), 10000).catch(() => false);
   check('a proxy in front of a model Local AI started, found while it loaded, gives way to it once it is ready', !!fronted && once, fronted ? 'still shown' : 'the proxy was never found');
   front.close();
@@ -639,7 +682,7 @@ try {
   check('stops the container run', (await api(`/api/runs/${cid}`, { method: 'DELETE' })).status === 200);
   check('the container is gone', !alive(made.pid) && !readdirSync(FAKE_DOCKER).includes(`local-ai-${cid}.json`));
   // A container that dies on its own is a failed run with its reason, not a vanished one.
-  const second = (await api('/api/runs', { method: 'POST', body: { recipe: DOCKED } })).json.id;
+  const second = await begins(DOCKED);
   await until('the second container to be ready', async () => (await state()).runs.find((x) => x.id === second)?.phase === 'ready', 60000);
   process.kill(JSON.parse(readFileSync(join(FAKE_DOCKER, `local-ai-${second}.json`), 'utf8')).pid, 'SIGKILL');
   const dead = await until('the dead container to be noticed', async () => { const r = (await state()).runs.find((x) => x.id === second); return r?.phase === 'failed' && r; }, 30000);
@@ -650,7 +693,7 @@ try {
   // published, so the recipe is shown as ready, is checked against the published checksums once, and runs from there.
   const ready = (id) => nv.groups.flatMap((g) => g.recipes).find((r) => r.id === id)?.ready;
   check('weights already on this machine count as on disk', ready(NOTED) === true && ready(DOCKED) === true);
-  const kept = (await api('/api/runs', { method: 'POST', body: { recipe: NOTED } })).json.id;
+  const kept = await begins(NOTED);
   await until('the recipe with weights already here to be ready', async () => { const r = (await state()).runs.find((x) => x.id === kept); if (r?.phase === 'failed') throw new Error(r.error); return r?.phase === 'ready'; }, 60000);
   const keptRun = JSON.parse(readFileSync(join(FAKE_DOCKER, `local-ai-${kept}.json`), 'utf8')), keptOpt = (name) => keptRun.options.filter((o) => o[0] === name).map((o) => o[1]);
   check('they are used where they are, read-only, and nothing is downloaded', keptOpt('--volume').join() === `${join(HAVE, 'kept')}:/models:ro` && !downloads.some((d) => d.startsWith('kept/')) && !existsSync(join(HOME, 'models', `kept-${REV.slice(0, 8)}`)), `${keptOpt('--volume')} ${downloads}`);
@@ -658,7 +701,7 @@ try {
   check('a recipe\'s typed resources reach Docker: locked memory and a memory limit, and still no new privileges', keptOpt('--cap-add').join() === 'IPC_LOCK' && keptOpt('--ulimit').includes('memlock=-1:-1') && keptOpt('--memory').join() === String(2 ** 33) && keptOpt('--memory-swap').join() === String(2 ** 33) && keptOpt('--security-opt').join() === 'no-new-privileges', JSON.stringify(keptRun.options));
   await api(`/api/runs/${kept}`, { method: 'DELETE' });
   // The repo `changed` is here too, but one file is not the published one: it is left alone and the weights are downloaded.
-  const other = (await api('/api/runs', { method: 'POST', body: { recipe: CHANGED } })).json.id;
+  const other = await begins(CHANGED);
   await until('the recipe whose weights here differ to be ready', async () => { const r = (await state()).runs.find((x) => x.id === other); if (r?.phase === 'failed') throw new Error(r.error); return r?.phase === 'ready'; }, 60000);
   const otherRun = JSON.parse(readFileSync(join(FAKE_DOCKER, `local-ai-${other}.json`), 'utf8')), own = join(HOME, 'models', `changed-${REV.slice(0, 8)}`);
   check('a folder that differs from what was published is not used: the weights are downloaded to the app\'s own folder', otherRun.options.filter((o) => o[0] === '--volume').map((o) => o[1]).join() === `${own}:/models:ro` && downloads.includes('changed/model.safetensors') && readFileSync(join(own, 'model.safetensors'), 'utf8') === published['model.safetensors'], `${downloads}`);
@@ -680,7 +723,7 @@ try {
   const arcGroup = arc.groups.find((g) => g.card === 'smoke-arc');
   check('they are the registry\'s Intel card, with its recipes, smaller Intel cards\' llama.cpp recipes, and none of an NVIDIA card\'s', arcGroup?.gpus.join() === '2,3' && arcGroup.recipes.map((r) => r.id).sort().join() === [ARC, ARC_TOO, ARC_PEER].sort().join() && arc.groups.length === 2, JSON.stringify(arc.groups.map((g) => [g.card, g.gpus, g.recipes.map((r) => r.id)])));
   check('a card another program\'s container holds is not free', arc.free.includes(2) && !arc.free.includes(3) && !arc.gpus[2].busy, JSON.stringify(arc.free));
-  const onArc = (await api('/api/runs', { method: 'POST', body: { recipe: ARC } })).json?.id;
+  const onArc = await begins(ARC);
   await until('the engine on the Intel card to be ready', async () => { const r = (await state()).runs.find((x) => x.id === onArc); if (r?.phase === 'failed') throw new Error(r.error); return r?.phase === 'ready'; }, 60000);
   const arcRun = JSON.parse(readFileSync(join(FAKE_DOCKER, `local-ai-${onArc}.json`), 'utf8')), arcOpt = (name) => arcRun.options.filter((o) => o[0] === name).map((o) => o[1]), links = join(HOME, 'runs', String(onArc), 'by-path');
   check('its engine is given the free card as a device, not by number, and still can gain no privileges', arcOpt('--device').join() === node('renderD128') && !arcOpt('--gpus').length && arcOpt('--security-opt').join() === 'no-new-privileges' && arcOpt('--shm-size').join() === '8g' && arcOpt('--env').includes('ONEAPI_DEVICE_SELECTOR=level_zero:0'), JSON.stringify(arcRun.options));
@@ -688,10 +731,76 @@ try {
   const held = await api('/api/runs', { method: 'POST', body: { recipe: ARC_TOO } });
   check('a second engine is not started on the card that is held', held.status === 409 && /0 free/.test(held.json?.error || ''), JSON.stringify(held));
   await api(`/api/runs/${onArc}`, { method: 'DELETE' });
-  const peerRun = (await api('/api/runs', { method: 'POST', body: { recipe: ARC_PEER } })).json?.id;
+  const peerRun = await begins(ARC_PEER);
   await until('the smaller Intel card\'s llama.cpp recipe to be ready on the larger Intel card', async () => { const r = (await state()).runs.find((x) => x.id === peerRun); if (r?.phase === 'failed') throw new Error(r.error); return r?.phase === 'ready'; }, 60000);
   check('a smaller Intel card\'s llama.cpp recipe starts on the larger Intel card', Number.isInteger(peerRun));
   await api(`/api/runs/${peerRun}`, { method: 'DELETE' });
+
+  // AMD cards beside the NVIDIA ones. lspci names the chips, the driver's files say the rest: an RX 7900 XTX that
+  // libdrm's table names, a card of the same chip the table does not have (20 GB: the XT), and a processor's graphics
+  // with half a gigabyte of its own.
+  await stopServer();
+  rmSync(join(FAKE_DOCKER, 'someone-elses.json'), { force: true });
+  const red = (address, kind, chip) => `${address} ${kind}: Advanced Micro Devices, Inc. [AMD/ATI] ${chip}\n\tMemory at 7800000000 (64-bit, prefetchable) [size=256M]\n\tKernel driver in use: amdgpu\n\n`;
+  writeFileSync(join(HOME, 'lspci.txt'), `${red('0000:03:00.0', 'VGA compatible controller', 'Navi 31 [Radeon RX 7900 XT/7900 XTX/7900 GRE/7900M XT] (rev c8)')}${red('0000:03:00.1', 'Audio device', 'Navi 31 HDMI/DP Audio')}`
+    + `${red('0000:04:00.0', 'VGA compatible controller', 'Navi 31 [Radeon RX 7900 XT/7900 XTX/7900 GRE/7900M XT] (rev cc)')}${red('0000:c5:00.0', 'Display controller', 'Strix Halo [Radeon Graphics / Radeon 8050S Graphics / Radeon 8060S Graphics] (rev c1)')}`);
+  writeFileSync(AMD_IDS, '# List of AMDGPU IDs\n1.0.0\n744C,\tC8,\tAMD Radeon RX 7900 XTX\n1586,\tC1,\tAMD Radeon 8060S Graphics\n');
+  const GIB = 2 ** 30;
+  for (const [address, node, device, revision, vram, used] of [['0000:03:00.0', 'renderD130', '0x744c', '0xc8', 24 * GIB, 1 * GIB], ['0000:04:00.0', 'renderD131', '0x744c', '0xcc', 20 * GIB, 0], ['0000:c5:00.0', 'renderD132', '0x1586', '0xc1', GIB / 2, 0]]) {
+    writeFileSync(join(DRI, node), '');
+    symlinkSync(`../${node}`, join(DRI, 'by-path', `pci-${address}-render`));
+    mkdirSync(join(SYS, address, 'hwmon', 'hwmon3'), { recursive: true });
+    for (const [file, text] of [['device', device], ['revision', revision], ['mem_info_vram_total', vram], ['mem_info_vram_used', used], ['gpu_busy_percent', 7], ['hwmon/hwmon3/temp1_input', 51000], ['hwmon/hwmon3/power1_average', 42500000]]) writeFileSync(join(SYS, address, file), `${text}\n`);
+  }
+  writeFileSync(KFD, '');
+  await startServer({ nvidia: true, arc: true });
+  const amd = await until('the AMD cards to be listed', async () => { const s = await state(); return s.gpus.filter((g) => g.backend === 'amd').length === 3 && s; }, 30000), [xtx, xt, apu] = amd.gpus.filter((g) => g.backend === 'amd');
+  check('an AMD card is found by lspci and the driver\'s own files: its name from libdrm\'s table, its memory, what is in use, how busy and warm it is, its render node',
+    `${xtx.index} ${xtx.name} ${xtx.total} ${xtx.used} ${xtx.util} ${xtx.temp} ${xtx.power} ${xtx.node}` === `${xtx.index} AMD Radeon RX 7900 XTX 24576 1024 7 51 42.5 ${node('renderD130')}` && !xtx.shared && !xtx.names, JSON.stringify(xtx));
+  check('a card the table does not have keeps every name lspci gives its chip, and its memory says which it is', xt.names?.length === 4 && xt.total === 20480 && amd.groups.find((g) => g.gpus.includes(xt.index))?.card === 'smoke-xt', JSON.stringify([xt, amd.groups.map((g) => [g.card, g.gpus])]));
+  check('a processor\'s graphics uses the machine\'s RAM, and is the registry\'s card of the size the machine has, not of one it has not', apu.shared === true && apu.total > 1024 && apu.vram === 512 && amd.groups.find((g) => g.gpus.includes(apu.index))?.card === 'smoke-apu', JSON.stringify([apu, amd.groups.map((g) => [g.card, g.gpus])]));
+  check('each AMD card is offered what was tested on it, and no machine with a card is offered the processor', [['smoke-xtx', ROCM], ['smoke-xt', VULKAN], ['smoke-apu', APU]].every(([card, id]) => amd.groups.find((g) => g.card === card)?.recipes.map((r) => r.id).join() === id) && !amd.gpus.some((g) => g.backend === 'cpu') && !amd.groups.some((g) => g.card === 'x86-64-avx2-cpu'), JSON.stringify(amd.groups.map((g) => [g.card, g.recipes.map((r) => r.id)])));
+  const comesUp = async (id, what) => until(what, async () => { const r = (await state()).runs.find((x) => x.id === id); if (r?.phase === 'failed') throw new Error(r.error); return r?.phase === 'ready'; }, 60000);
+  const optionsOf = (id) => { const made = JSON.parse(readFileSync(join(FAKE_DOCKER, `local-ai-${id}.json`), 'utf8')); return (name) => made.options.filter((o) => o[0] === name).map((o) => o[1]); };
+  const onRocm = (await api('/api/runs', { method: 'POST', body: { recipe: ROCM } })).json?.id;
+  await comesUp(onRocm, 'the ROCm engine on the AMD card to be ready');
+  const rocmOpt = optionsOf(onRocm);
+  check('a ROCm engine is given ROCm\'s device, the host\'s groups by number, and its own card\'s render node only', rocmOpt('--device').join() === `${KFD},${node('renderD130')}` && rocmOpt('--group-add').length <= 2 && rocmOpt('--group-add').every((g) => /^\d+$/.test(g)) && !rocmOpt('--gpus').length
+    && rocmOpt('--security-opt').join() === 'no-new-privileges' && readdirSync(join(HOME, 'runs', String(onRocm), 'by-path')).join() === 'pci-0000:03:00.0-render', JSON.stringify([rocmOpt('--device'), rocmOpt('--group-add'), rocmOpt('--gpus')]));
+  const onApu = (await api('/api/runs', { method: 'POST', body: { recipe: APU } })).json?.id;
+  await comesUp(onApu, 'the Vulkan engine on the processor\'s graphics to be ready');
+  const apuOpt = optionsOf(onApu);
+  check('a Vulkan engine on a card tested with Vulkan is given the render node and nothing of ROCm\'s', apuOpt('--device').join() === node('renderD132') && !apuOpt('--group-add').length && !apuOpt('--gpus').length, JSON.stringify([apuOpt('--device'), apuOpt('--group-add')]));
+  await api(`/api/runs/${onRocm}`, { method: 'DELETE' });
+  await api(`/api/runs/${onApu}`, { method: 'DELETE' });
+  // Where ROCm's driver is not loaded, a ROCm engine is not started and says why; a Vulkan engine on a ROCm card still starts.
+  rmSync(KFD);
+  const noRocm = (await api('/api/runs', { method: 'POST', body: { recipe: ROCM } })).json?.id;
+  const failed = await until('the ROCm engine to fail for want of its device', async () => { const r = (await state()).runs.find((x) => x.id === noRocm); return r?.phase === 'failed' && r; }, 30000);
+  check('without ROCm\'s device a ROCm engine is not started, and the reason names it', /ROCm/.test(failed.error) && !existsSync(join(FAKE_DOCKER, `local-ai-${noRocm}.json`)) && failed.failure?.word === 'GPU not reaching Docker', JSON.stringify([failed.error, failed.failure]));
+  await api(`/api/runs/${noRocm}`, { method: 'DELETE' });
+  const onVulkan = (await api('/api/runs', { method: 'POST', body: { recipe: VULKAN } })).json?.id;
+  await comesUp(onVulkan, 'the Vulkan engine on the ROCm card to be ready without ROCm');
+  check('and a Vulkan engine on that kind of card starts with the render node alone', optionsOf(onVulkan)('--device').join() === node('renderD131') && !optionsOf(onVulkan)('--group-add').length);
+  await api(`/api/runs/${onVulkan}`, { method: 'DELETE' });
+
+  // A machine with no card at all: its processor runs the models tested on processors, with no device given to them.
+  if (process.platform === 'linux' && process.arch === 'x64') {
+    await stopServer();
+    writeFileSync(CPUINFO, 'processor\t: 0\nflags\t\t: fpu sse sse2 avx avx2 bmi2\n');
+    await startServer({ nvidia: true, bare: true });
+    const lone = await until('the processor to be listed', async () => { const s = await state(); return s.gpus.length === 1 && s.gpus[0].backend === 'cpu' && s.groups.length === 1 && s; }, 30000);
+    check('a machine with no card has its processor, with the machine\'s RAM, and the models tested on processors', lone.gpus[0].name === 'x86-64 CPU (AVX2)' && lone.gpus[0].total > 1024 && lone.gpus[0].shared && lone.free.join() === '0' && lone.groups[0].card === 'x86-64-avx2-cpu' && lone.groups[0].recipes.map((r) => r.id).join() === ON_CPU, JSON.stringify([lone.gpus, lone.groups.map((g) => [g.card, g.recipes.map((r) => r.id)])]));
+    check('one that needs more threads than the processor has is shown with that reason, and not started', /processor threads/.test(lone.groups[0].blocked.find((r) => r.id === ON_CPU_WIDE)?.why || '') && (await api('/api/runs', { method: 'POST', body: { recipe: ON_CPU_WIDE } })).status === 409, JSON.stringify(lone.groups[0].blocked));
+    const onCpu = (await api('/api/runs', { method: 'POST', body: { recipe: ON_CPU } })).json?.id;
+    await comesUp(onCpu, 'the engine on the processor to be ready');
+    const cpuOpt = optionsOf(onCpu);
+    check('its engine is given no card and no device, and still can gain no privileges', !cpuOpt('--gpus').length && !cpuOpt('--device').length && !cpuOpt('--group-add').length && !cpuOpt('--volume').some((v) => /by-path/.test(v)) && cpuOpt('--security-opt').join() === 'no-new-privileges', JSON.stringify([cpuOpt('--gpus'), cpuOpt('--device'), cpuOpt('--volume')]));
+    const second = await api('/api/runs', { method: 'POST', body: { recipe: ON_CPU } });
+    check('the processor runs one model at a time', second.status === 409, JSON.stringify(second.json));
+    await api(`/api/runs/${onCpu}`, { method: 'DELETE' });
+    check('and is free again once it stops', (await state()).free.join() === '0');
+  }
 } catch (e) {
   check('the integration test ran to the end', false, e.message);
 }

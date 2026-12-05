@@ -1,5 +1,5 @@
 // Drawing: which screen is shown, in which layout, and the window that fits it.
-import { applyBg, drawArt, fitArt } from './art.js';
+import { applyBg, artDrawn, drawArt, fitArt } from './art.js';
 import { Notice } from './components/layout.js';
 import { DeskHome, DeskPage, NavBar } from './desktop.js';
 import { html } from './html.js';
@@ -30,6 +30,7 @@ function paint(force) {
   if (s.nav && (!s.snap || !D() || (NEEDS_RUN.has(s.nav) && !run()))) s.nav = null;
   const state = resolve(), id = s.nav || state, wide = isFull();
   root.classList.toggle('wide', wide);
+  root.classList.toggle('boot', state === 'boot');
   if (wide) {
     const page = s.nav || (state === 'key' ? 'key' : null);
     desk.classList.toggle('paged', !!page);
@@ -46,6 +47,7 @@ function paint(force) {
     fitPanel();
   }
   drawArt();
+  if (state !== 'boot') artDrawn(); // the picture may be seen now: this screen says how lit it is
   drawnId = id;
 }
 // A window nobody can see is not redrawn every time the machine's numbers move: it is drawn once, when it is looked

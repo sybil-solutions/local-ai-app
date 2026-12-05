@@ -10,12 +10,34 @@ const FIRST = 'clouds', PANEL = { y: 116, top: 368 }, DESK = [0.5, 0.36]; // the
 // A picture of your own was framed by you (Crop), so it is shown as framed: in the panel it covers the band the picture
 // is seen in (BAND tall, where the panel's fade ends) from its middle, and on the desktop it covers the window.
 const BAND = 281;
-let own = null, redraw = () => {}, openCropScreen = () => {};
-const thumbs = new Map(), loading = new Set(); // id -> { at, url, w, h }
+let own = null, lost = null, redraw = () => {}, openCropScreen = () => {};
+const thumbs = new Map(), loading = new Map(); // id -> { at, url, w, h }, and the fetches under way
 export const onChange = (fn) => { redraw = fn; };
 export const onCrop = (fn) => { openCropScreen = fn; };
 export const thumbOf = (id) => thumbs.get(id)?.url || '';
-const picture = () => (root.dataset.bg === 'own' ? own : PICS[root.dataset.bg] || PICS[FIRST]);
+const picture = () => (root.dataset.bg === 'own' ? own : PICS[root.dataset.bg] || null);
+
+// The picture is only ever seen whole: it stays out of sight until it has been read and a screen has been drawn with
+// it, and then it comes in already as lit as that screen calls for. So a window that opens never shows bare ground
+// turning into a picture halfway, a picture that is not the one you chose, or a dark picture that then lights up.
+let showing = null, read = false, drawn = false;
+function reveal() {
+  if (!read || !drawn || root.dataset.pic) return;
+  frame.getBoundingClientRect(); // how lit it is has been set by now: take that in first, so it does not fade in after the picture
+  root.dataset.pic = 'on';
+}
+function show(url) {
+  if (url === showing) return;
+  showing = url;
+  read = false;
+  delete root.dataset.pic;
+  if (!url) return;
+  const imgs = [...frame.querySelectorAll('img')];
+  for (const img of imgs) img.src = url;
+  Promise.all(imgs.map((img) => img.decode())).catch(() => {}).then(() => { if (showing === url) { read = true; reveal(); } });
+}
+// view.js says so each time it has drawn a screen from what the app said (not the screen that waits for its first answer).
+export function artDrawn() { drawn = true; reveal(); }
 
 // The picture (clouds, fresco, own or none) and its tone (gray or color) are two settings. The sky and your own
 // picture start in colour, the fresco in grey. Older versions saved one value,
@@ -23,33 +45,44 @@ const picture = () => (root.dataset.bg === 'own' ? own : PICS[root.dataset.bg] |
 const LEGACY = { gray: ['fresco', 'gray'], color: ['fresco', 'color'] };
 let applied = null; // what the picture was last set from: a snapshot that changes none of it sets nothing again
 export function applyBg() {
-  const from = `${s.snap?.background} ${s.snap?.tone} ${own?.url} ${SIZE.w}`;
+  const from = `${s.snap?.background} ${s.snap?.tone} ${s.snap?.pictureId} ${s.snap?.picture} ${own?.url} ${lost} ${s.needKey} ${s.online} ${SIZE.w}`;
   if (from === applied) return;
   applied = from;
-  const saved = s.snap?.background || store('la-bg') || FIRST;
+  // Before the app has answered, the choice is the one this browser remembers. A browser that remembers none waits
+  // for the answer, and shows the sky only when there is not going to be one.
+  const saved = s.snap?.background || store('la-bg') || ((s.needKey || !s.online) && FIRST);
+  if (!saved) return;
   const [choice, tone] = LEGACY[saved] || [saved, saved === 'fresco' ? 'gray' : 'color'];
-  root.dataset.bg = choice === 'own' && !own ? FIRST : choice;
+  // Your own picture is waited for; the sky stands in only when there is none to wait for (none saved, or no answer
+  // from the app to fetch it with), or it could not be read.
+  const active = s.snap && (s.snap.pictureId || (s.snap.picture ? 'legacy' : null)), none = choice === 'own' && !own && (s.snap ? !active || lost === `${active}:${s.snap.picture}` : s.needKey || !s.online);
+  root.dataset.bg = none || (choice !== 'own' && choice !== 'none' && !PICS[choice]) ? FIRST : choice;
   root.dataset.tone = s.snap ? (s.snap.tone || tone) : (store('la-tone') || tone);
   store('la-bg', choice);
   store('la-tone', root.dataset.tone);
-  // Large enough to cover the panel's width on both sides of the point kept in view, however wide the panel is.
-  const pic = picture(), [top, y] = pic === own ? [BAND, BAND / 2] : [PANEL.top, PANEL.y];
-  const k = Math.max(pic.k || Math.max(SIZE.w / pic.w, top / pic.h), SIZE.w / 2 / pic.x, SIZE.w / 2 / (pic.w - pic.x));
-  for (const img of frame.querySelectorAll('img')) if (img.getAttribute('src') !== pic.url) img.src = pic.url;
-  root.style.setProperty('--pimg', `url("${pic.url}")`);
-  root.style.setProperty('--psz', `${pic.w * k}px ${pic.h * k}px`);
-  root.style.setProperty('--ppos', `${SIZE.w / 2 - pic.x * k}px ${y - pic.y * k}px`);
+  const pic = picture();
+  show(pic?.url || null);
+  root.style.setProperty('--pimg', pic ? `url("${pic.url}")` : 'none');
+  if (pic) {
+    // Large enough to cover the panel's width on both sides of the point kept in view, however wide the panel is.
+    const [top, y] = pic === own ? [BAND, BAND / 2] : [PANEL.top, PANEL.y];
+    const k = Math.max(pic.k || Math.max(SIZE.w / pic.w, top / pic.h), SIZE.w / 2 / pic.x, SIZE.w / 2 / (pic.w - pic.x));
+    root.style.setProperty('--psz', `${pic.w * k}px ${pic.h * k}px`);
+    root.style.setProperty('--ppos', `${SIZE.w / 2 - pic.x * k}px ${y - pic.y * k}px`);
+  }
   drawArt();
 }
 
 function loadImg(url) {
   return new Promise((done, fail) => { const img = new Image(); img.onload = () => done(img); img.onerror = () => fail(new Error('Could not read that picture')); img.src = url; });
 }
-async function fetchPic(id, at) {
+function fetchPic(id, at) {
   const key = `${id}:${at}`;
-  if (thumbs.get(id)?.at === at) return thumbs.get(id);
-  if (loading.has(key)) return null;
-  loading.add(key);
+  if (thumbs.get(id)?.at === at) return Promise.resolve(thumbs.get(id));
+  if (!loading.has(key)) loading.set(key, readPic(id, at).finally(() => loading.delete(key))); // asked for twice, it is fetched once
+  return loading.get(key);
+}
+async function readPic(id, at) {
   try {
     const res = await fetch(id ? `/api/background?id=${encodeURIComponent(id)}` : '/api/background', { headers: { authorization: `Bearer ${s.key}` } });
     if (!res.ok) return null;
@@ -61,7 +94,7 @@ async function fetchPic(id, at) {
     const entry = { id, at, url, x: img.width / 2, y: img.height / 2, w: img.width, h: img.height };
     thumbs.set(id, entry);
     return entry;
-  } catch { return null; } finally { loading.delete(key); }
+  } catch { return null; }
 }
 
 // Your own pictures live on the server; the active one's centre is the point kept in view.
@@ -75,7 +108,9 @@ export async function loadOwn() {
     if (own?.url !== hit.url) { own = hit; root.style.setProperty('--own', `url("${hit.url}")`); applyBg(); redraw(); }
   } else {
     const got = await fetchPic(activeId, activeAt);
-    if (got && (s.snap?.pictureId || 'legacy') === activeId) { own = got; root.style.setProperty('--own', `url("${got.url}")`); applyBg(); redraw(); }
+    if ((s.snap?.pictureId || 'legacy') !== activeId || s.snap.picture !== activeAt) { /* another picture was chosen meanwhile */ }
+    else if (got) { own = got; lost = null; root.style.setProperty('--own', `url("${got.url}")`); applyBg(); redraw(); }
+    else if (!own) { lost = `${activeId}:${activeAt}`; applyBg(); redraw(); } // it could not be read: the sky stands in until it can
   }
   if (s.nav === 'background') {
     const loaded = await Promise.all(pics.filter((p) => thumbs.get(p.id)?.at !== p.at).map((p) => fetchPic(p.id, p.at)));
@@ -213,10 +248,10 @@ picker.onchange = () => {
 // middle on the window's middle), and light it `glow` of the way (0 dark, 1 lit).
 export function fitArt(glow) {
   const W = frame.clientWidth, H = frame.clientHeight, pic = picture(), [tx, ty] = pic === own ? [0.5, 0.5] : DESK;
-  if (!W || !H) return;
+  frame.style.setProperty('--lit', glow);
+  if (!W || !H || !pic) return;
   const k = Math.max((W * tx) / pic.x, (W * (1 - tx)) / (pic.w - pic.x), (H * ty) / pic.y, (H * (1 - ty)) / (pic.h - pic.y));
   for (const img of frame.querySelectorAll('img')) Object.assign(img.style, { width: `${pic.w * k}px`, left: `${W * tx - pic.x * k}px`, top: `${H * ty - pic.y * k}px` });
-  frame.style.setProperty('--lit', glow);
 }
 
 // With no picture chosen, the panel draws the two cut-out hands instead. They are drawn when a screen is drawn, when

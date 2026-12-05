@@ -16,9 +16,9 @@ export const NAV = [['home', 'Home', 'home'], ['models', 'Models', 'adv-models']
 const SECTION = {
   'adv-models': 'models', 'model-page': 'models', edit: 'models', agent: 'agents', usage: 'usage',
   machines: 'machines', addmachine: 'machines', 'm-connect': 'machines', 'm-linked': 'machines', 'm-fail': 'machines', 'm-install': 'machines', 'm-setup': 'machines',
-  settings: 'settings', advanced: 'settings', 'home-edit': 'settings', background: 'settings', crop: 'settings', endpoints: 'settings', registry: 'settings', 'hf-token': 'settings', 'app-update': 'settings',
+  settings: 'settings', advanced: 'settings', 'home-edit': 'settings', 'usage-reporting': 'settings', background: 'settings', crop: 'settings', endpoints: 'settings', registry: 'settings', 'hf-token': 'settings', 'app-update': 'settings',
 };
-const SETTINGS = [['home-edit', 'Home screen'], ['background', 'Background'], ['endpoints', 'API endpoints'], ['registry', 'Registry'], ['hf-token', 'Hugging Face token']];
+const SETTINGS = [['home-edit', 'Home screen'], ['background', 'Background'], ['usage-reporting', 'Usage reporting'], ['endpoints', 'API endpoints'], ['registry', 'Registry'], ['hf-token', 'Hugging Face token']];
 
 // The top bar: the machine, the sections, and the running model with the layout switch.
 export function NavBar(page) {

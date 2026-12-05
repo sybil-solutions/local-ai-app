@@ -52,6 +52,7 @@ writeFileSync(join(WORK, 'pi'), '#!/bin/sh\necho "pi 9.9.9"\n');
 chmodSync(join(WORK, 'pi'), 0o755);
 const world = (name, port) => ({ ...process.env, LOCAL_AI_DRI: join(WORK, 'dri'), XDG_STATE_HOME: join(WORK, 'xdg-state'), XDG_CONFIG_HOME: join(WORK, 'xdg-config'), LOCAL_AI_HOME: join(WORK, name), LOCAL_AI_PORT: String(port), LOCAL_AI_SHARE: '0', LOCAL_AI_GPU: 'nvidia', LOCAL_AI_TERMINAL: 'none', LOCAL_AI_DISCOVER: '0',
   LOCAL_AI_REGISTRY: `http://127.0.0.1:${registry.address().port}/catalog.json`, FAKE_DOCKER_DIR: join(WORK, `${name}-docker`), HF_HOME: join(WORK, 'hf'),
+  LOCAL_AI_STAND_INS: '1', LOCAL_AI_USAGE_URL: 'http://127.0.0.1:1/v1/local-ai-app/report', LOCAL_AI_TELEMETRY_INITIAL_MS: '3600000',
   PI_CODING_AGENT_DIR: join(WORK, 'pi-home'), DSH_HOME: join(WORK, 'dsh-home'), PATH: `${BIN}:${WORK}:${process.env.PATH}` });
 const keyOf = (name) => JSON.parse(readFileSync(join(WORK, name, 'config.json'), 'utf8')).key;
 const api = async (port, name, path, { method = 'GET', body } = {}) => {
@@ -86,7 +87,12 @@ const watchdog = setTimeout(() => { console.log('FAIL the end-to-end test took l
 // The window, over the DevTools protocol.
 let ws, sent = 0;
 const waiting = new Map(), problems = [];
-const call = (method, params = {}) => new Promise((done) => { const id = ++sent; waiting.set(id, done); ws.send(JSON.stringify({ id, method, params })); });
+// A question the window does not answer within a minute fails with what was asked, not with the whole test's time running out.
+const call = (method, params = {}) => new Promise((done, failed) => {
+  const id = ++sent, late = setTimeout(() => { waiting.delete(id); failed(new Error(`the window gave no answer in 60 s to ${String(params.expression ?? method).slice(0, 120)}`)); }, 60000);
+  waiting.set(id, (answer) => { clearTimeout(late); waiting.delete(id); done(answer); });
+  ws.send(JSON.stringify({ id, method, params }));
+});
 // Runs an expression in the page and gives back its value.
 async function page(expression) {
   const out = await call('Runtime.evaluate', { expression, awaitPromise: true, returnByValue: true, userGesture: true });
@@ -148,10 +154,21 @@ try {
   const mine = (await state(PORT, 'here')).runs.find((r) => r.recipe === 'e2e/fast');
   check('the model starts and Home shows it running', mine?.phase === 'ready' && /Swift One/.test(await text('.cin .nname')));
   check('the top bar shows it live', /tok\/s/.test(await text('.nlive')));
+  // The top bar's parts keep to their own room, however long the running model's name is and however narrow the window.
+  const crowded = () => page(`(() => { const box = (e) => e.getBoundingClientRect(), on = (q) => [...document.querySelectorAll(q)].filter((e) => e.getClientRects().length), over = (list) => list.map(box).filter((a, i, all) => all.some((b, j) => j > i && Math.min(a.right, b.right) - Math.max(a.left, b.left) > 1)).length; const pill = on('.nlive')[0]; return over(on('.nav > *')) + over(on('.nr > *')) + (pill ? on('.nlive > *').filter((e) => box(e).right > box(pill).right + 1).length : 0); })()`);
+  check('nothing in the top bar runs into anything else', (await crowded()) === 0, `${await crowded()} parts overlap`);
+  await call('Emulation.setDeviceMetricsOverride', { width: 660, height: 700, deviceScaleFactor: 1, mobile: false });
+  await until('the window to narrow', () => page('innerWidth === 660 && !!document.querySelector(".nav")'), 5000).catch(() => {});
+  check('nor in a narrow window', (await crowded()) === 0, `${await crowded()} parts overlap at ${await page('innerWidth')} px`);
+  await call('Emulation.clearDeviceMetricsOverride');
+  await until('the window to widen again', () => page('innerWidth > 660'), 5000).catch(() => {});
   // The picture behind Home is lit while a model runs: all of it at once, with no shape that grows or shrinks over it.
   const light = () => page('(() => { const c = getComputedStyle(document.querySelector("#art .color")); return c.opacity + " " + c.maskImage; })()');
   const lit = await until('the picture to light', async () => (await light()) === '1 none', 5000).then(() => true, () => false);
   check('the picture is lit as a whole while a model runs', lit, await light());
+  // It is in view only once it has been read and a screen drawn with it, so a window never opens on another picture or a darker one.
+  const inView = () => page('document.documentElement.dataset.pic + " " + getComputedStyle(document.querySelector("#art")).opacity');
+  check('the picture is in view', await until('the picture to be in view', async () => (await inView()) === 'on 1', 5000).then(() => true, () => false), await inView());
   check('Home shows its live numbers', /Decode tok\/s/.test(await text('.cin .stats')));
 
   // 3. Open an agent on it. With no terminal to open, the app hands over the command, which names the exact model.
@@ -199,6 +216,9 @@ try {
   await press('[data-nav=home]');
   const widgets = await shows('Home\'s widgets', '#ui .cwid', /GPUs/, 10000);
   check('switching a block on shows its data on Home', /Usage/.test(widgets) && /GPU 0/.test(widgets) && /GPU 1/.test(widgets), widgets);
+  // Side by side the widgets are one height, under the top bar and over Home's strip.
+  const placed = JSON.parse(await page(`(() => { const box = (s) => [...document.querySelectorAll(s)].map((e) => e.getBoundingClientRect()), w = box('#ui .cwid .widget'), bar = box('.nav')[0], strip = box('.cin')[0]; return JSON.stringify({ n: w.length, tops: new Set(w.map((b) => Math.round(b.top))).size, bottoms: new Set(w.map((b) => Math.round(b.bottom))).size, clear: w.every((b) => b.top >= bar.bottom && b.bottom <= strip.top) }); })()`));
+  check('Home\'s widgets line up, clear of the top bar and the strip', placed.n === 2 && placed.tops === 1 && placed.bottoms === 1 && placed.clear, JSON.stringify(placed));
   await press('[data-nav=home-edit]');
   await press('[data-nav=background]');
   await press('[data-act=bg][data-bg=fresco]');
@@ -229,6 +249,14 @@ try {
   await press('[data-nav=endpoints]');
   const address = await shows('the model\'s address', '#page .addr', /127\.0\.0\.1/, 15000);
   check('API endpoints shows the model\'s address and hides the key', address.includes(`http://127.0.0.1:${mine.id}/v1`) && !(await text('#page')).includes(keyOf('here')));
+  await press('[data-nav=usage-reporting]');
+  check('usage reporting is an anonymous, default-off Settings toggle', (await state(PORT, 'here')).reporting?.enabled === false
+    && /Off by default/.test(await text('#page')) && /no installation id/.test(await text('#page')) && /fresh one-time random id/.test(await text('#page')));
+  await press('#page .hrow .switch');
+  await until('usage reporting to be enabled', async () => (await state(PORT, 'here')).reporting?.enabled === true);
+  await press('#page .hrow .switch');
+  await until('usage reporting to be disabled again', async () => (await state(PORT, 'here')).reporting?.enabled === false);
+  check('the reporting toggle turns on and immediately back off', /Off · nothing is sent/.test(await text('#page')));
 
   // 7. Machines: connect the second one by its address and key, look at its model, come back.
   await press('[data-nav=machines]');
@@ -284,12 +312,18 @@ try {
   await until('the picture to come back', () => page('document.documentElement.dataset.bg === "clouds"'));
   await press('[data-act=fs]');
   await until('the desktop layout again', () => page('document.documentElement.classList.contains("wide")'));
-  await page('document.fullscreenElement ? document.exitFullscreen() : null');
+  // The desktop layout fills the screen; the window is asked to leave it. The answer is not waited for: a Mac takes
+  // its time over both ways, and a window nobody can see is told it has left only when it is next drawn.
+  await sleep(1500);
+  await page('void (document.fullscreenElement && document.exitFullscreen().catch(() => {}))');
+  await until('the window to leave the full screen', () => page('!document.fullscreenElement'), 15000).catch(() => console.log('     (the window was still filling the screen after 15 s)'));
 
   // 9. Stop it.
   await press('[data-act=stop]');
   await until('the model to stop', async () => !(await state(PORT, 'here')).runs.some((r) => r.recipe === 'e2e/fast'), 60000);
-  check('Stop stops the model and Home offers to start one again', /Swift One/.test(await shows('Home, ready to start', '.cin .nname', /./)) && (await page(`${seen('.cright [data-act=start]')}.length`)) === 1);
+  // The server says the model is gone a moment before the page has drawn that, so the page is given time to.
+  const offered = await until('Home to offer a start again', async () => /Swift One/.test(await text('.cin .nname')) && (await page(`${seen('.cright [data-act=start]')}.length`)) === 1, 15000).then(() => true, () => false);
+  check('Stop stops the model and Home offers to start one again', offered, `${await text('.cin .nname')} | ${await text('.cright')}`);
 
   const dark = await until('the picture to go dark', async () => (await light()) === '0 none', 5000).then(() => true, () => false);
   check('the picture is dark again once the model has stopped', dark, await light());

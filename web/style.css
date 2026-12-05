@@ -2,7 +2,7 @@
 @font-face { font-family: "Hanken Grotesk"; src: url(/fonts/hanken.woff2) format("woff2"); font-weight: 400 700; font-display: swap; }
 :root { --ground: #101010; --bg: #161616; --surface: #1c1c1c; --text: #ecEAE6; --accent: #f2efe9; --red: #dc143c; color-scheme: dark; --muted: #aaa7a1; --line: #353432; --ui: "Hanken Grotesk", system-ui, sans-serif; --display: "Hanken Grotesk", system-ui, sans-serif; --ds: normal; --dw: 600; --dsize: 24px; --dl: -.02em; --dst: 100%; --paint: url(/fresco.webp); }
 html, body { height: 100%; }
-body { margin: 0; background: var(--ground); color: var(--text); font: 14px/1.45 var(--ui); overflow: hidden; -webkit-font-smoothing: antialiased; }
+body { margin: 0; background: var(--bg); color: var(--text); font: 14px/1.45 var(--ui); overflow: hidden; -webkit-font-smoothing: antialiased; }
 button { font: inherit; color: inherit; background: none; border: 0; padding: 0; cursor: pointer; }
 button:focus-visible { outline: 1px solid var(--accent); outline-offset: 1px; }
 
@@ -13,6 +13,11 @@ button:focus-visible { outline: 1px solid var(--accent); outline-offset: 1px; }
 .frame { position: absolute; width: var(--pw); top: 0; transform-origin: 0 0; }
 .screen { width: var(--pw); height: 520px; box-sizing: border-box; padding: 10px 14px 14px; background: var(--bg); border: 1px solid var(--line); border-radius: 4px; display: flex; flex-direction: column; gap: 10px; cursor: default; overflow: hidden; position: relative; }
 .frame .screen { border: 0; border-radius: 0; }
+.frame .screen:empty { visibility: hidden; } /* before the page has drawn anything, there is only the ground */
+/* The screen that waits for the app's first answer is only shown if that answer is slow in coming: an app that answers
+   at once goes from the ground straight to Home, with no words that are gone before they can be read. */
+@keyframes late { from { opacity: 0; } }
+html.boot .frame .screen > *, html.boot #ui > * { animation: late .3s .5s both; }
 .top { display: flex; justify-content: space-between; align-items: center; min-height: 32px; margin-right: 0; gap: 8px; }
 .top .mark { font: 500 13px var(--ui); letter-spacing: -.03em; width: auto; height: 32px; color: var(--text); }
 .top button:not(.mark) { width: 40px; height: 32px; color: var(--muted); font: 400 15px var(--ui); }
@@ -150,8 +155,8 @@ input[type=range] { width: 100%; margin: 0; accent-color: var(--accent); }
 .wtitle { display: flex; justify-content: space-between; font: 500 13px var(--ui); }
 .wtitle span { color: var(--muted); font-weight: 400; font-size: 12px; }
 .wbtn { display: flex; flex-direction: column; gap: 6px; width: 100%; text-align: left; }
-.minical { display: grid; grid-auto-flow: column; grid-template-rows: repeat(7, 1fr); grid-template-columns: repeat(12, 1fr); gap: 2px; }
-.minical i { display: block; aspect-ratio: 1; border-radius: 2px; }
+.minical { display: grid; grid-auto-flow: column; grid-template-rows: repeat(7, 22px); grid-template-columns: repeat(12, 1fr); gap: 2px; } /* a day is square at the panel's least width; in a wider panel it gets wider, not taller */
+.minical i { display: block; border-radius: 2px; }
 .gpu { display: grid; grid-template-columns: auto 1fr auto; gap: 8px; align-items: center; font: 400 12px var(--ui); color: var(--muted); font-variant-numeric: tabular-nums; }
 .gpu i { display: block; height: 3px; border-radius: 2px; background: var(--line); overflow: hidden; }
 .gpu i u { display: block; height: 100%; background: var(--text); text-decoration: none; }
@@ -305,13 +310,18 @@ a.vact { display: flex; align-items: center; text-decoration: none; }
 [data-tone=color] #art .mono { filter: brightness(.42) contrast(1.05); }
 [data-tone=color] #art .color { filter: brightness(.9) contrast(1.04); }
 [data-bg=none] #art { display: none; }
+/* Until the picture has been read and a screen drawn with it (data-pic), there is only the ground: it comes in whole,
+   as lit as it should be, and never as another picture or a darker one first. */
+html:not([data-pic]) #fs #art { opacity: 0; }
+html:not([data-pic]) #art .color { transition: none; }
 html:not([data-bg=none]) .frame .screen:has(canvas.art) { position: relative; isolation: isolate; }
 html:not([data-bg=none]) .frame .screen canvas.art { visibility: hidden; }
-html:not([data-bg=none]) .frame .screen:has(canvas.art)::before, html:not([data-bg=none]) .frame .screen:has(canvas.art)::after { content: ''; position: absolute; inset: var(--py, 0px) 0 0 0; z-index: -1; pointer-events: none; background-image: none, var(--pimg); background-position: 0 0, var(--ppos); background-size: auto, var(--psz); background-repeat: no-repeat; -webkit-mask-image: linear-gradient(#000 156px, transparent 281px); mask-image: linear-gradient(#000 156px, transparent 281px); }
+html:not([data-bg=none]) .frame .screen:has(canvas.art)::before, html:not([data-bg=none]) .frame .screen:has(canvas.art)::after { content: ''; position: absolute; inset: var(--py, 0px) 0 0 0; z-index: -1; pointer-events: none; background-image: none, var(--pimg); background-position: 0 0, var(--ppos); background-size: auto, var(--psz); background-repeat: no-repeat; transition: opacity .25s; -webkit-mask-image: linear-gradient(#000 156px, transparent 281px); mask-image: linear-gradient(#000 156px, transparent 281px); }
 html:not([data-bg=none]) .frame .screen:has(canvas.art)::before { background-image: none, var(--pimg); filter: grayscale(1) brightness(.4) contrast(1.05); }
 html:not([data-bg=none]) .frame .screen:has(canvas.art)::after { filter: grayscale(1) brightness(.84) contrast(1.08); opacity: var(--lit, 0); transition: opacity .25s; -webkit-mask-image: linear-gradient(rgba(0,0,0,.5), #000 78px, #000 125px, rgba(0,0,0,.18) 198px, transparent 250px); mask-image: linear-gradient(rgba(0,0,0,.5), #000 78px, #000 125px, rgba(0,0,0,.18) 198px, transparent 250px); }
 html[data-tone=color] .frame .screen:has(canvas.art)::before { filter: brightness(.42) contrast(1.05); }
 html[data-tone=color] .frame .screen:has(canvas.art)::after { filter: brightness(.9) contrast(1.04); }
+html:not([data-pic]) .frame .screen:has(canvas.art)::before, html:not([data-pic]) .frame .screen:has(canvas.art)::after { opacity: 0; transition: none; }
 /* Under another block the picture starts at its own block and fades in, instead of reaching up behind what is above it. */
 html:not([data-bg=none]) .frame .screen.lowpic:has(canvas.art)::before { -webkit-mask-image: linear-gradient(transparent 52px, #000 100px, #000 156px, transparent 281px); mask-image: linear-gradient(transparent 52px, #000 100px, #000 156px, transparent 281px); }
 html:not([data-bg=none]) .frame .screen.lowpic:has(canvas.art)::after { -webkit-mask-image: linear-gradient(transparent 52px, #000 100px, #000 125px, rgba(0,0,0,.18) 198px, transparent 250px); mask-image: linear-gradient(transparent 52px, #000 100px, #000 125px, rgba(0,0,0,.18) 198px, transparent 250px); }
@@ -347,20 +357,25 @@ html.wide #view { visibility: hidden; }
 .cin .cprog { display: flex; flex-direction: column; gap: 10px; }
 .cin .cprog .line { text-align: left; margin-top: 8px; }
 .cin a.btn { display: inline-block; }
-.nav { position: absolute; left: 0; right: 0; top: 0; height: 52px; box-sizing: border-box; padding: 0 24px; display: flex; align-items: center; justify-content: space-between; gap: 16px; z-index: 4; }
+.nav { position: absolute; left: 0; right: 0; top: 0; height: 52px; box-sizing: border-box; padding: 0 24px; display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); align-items: center; gap: 12px; z-index: 4; }
+.nav > :first-child { justify-self: start; max-width: 100%; }
 .nav::before { content: ""; position: absolute; inset: 0 0 -72px 0; z-index: -1; pointer-events: none; background: linear-gradient(to bottom, rgba(16,16,16,.84), rgba(16,16,16,.56) 34%, rgba(16,16,16,.18) 72%, rgba(16,16,16,0)); }
 #fs.paged .nav::before { display: none; }
 #fs.paged .nav { background: var(--bg); border-bottom: 1px solid var(--line); }
 .nav .mark { font: 500 13px var(--ui); letter-spacing: -.03em; height: 52px; flex: none; }
-.nlinks { position: absolute; left: 50%; top: 0; transform: translateX(-50%); display: flex; }
+.nlinks { display: flex; }
 .nlinks button { height: 52px; padding: 0 14px; font: 500 14px var(--ui); color: var(--muted); }
 #fs:not(.paged) .nlinks button { color: #d8d5cf; text-shadow: 0 1px 6px rgba(0,0,0,.6); }
 .nlinks button:hover, #fs:not(.paged) .nlinks button:hover { color: var(--text); }
 .nlinks button[aria-current="page"], #fs:not(.paged) .nlinks button[aria-current="page"] { color: var(--text); box-shadow: inset 0 -2px 0 var(--accent); }
-.nr { display: flex; align-items: center; flex: none; gap: 8px; }
+.nr { grid-column: 3; justify-self: end; display: flex; align-items: center; justify-content: flex-end; gap: 8px; min-width: 0; max-width: 100%; }
+.nr > * { flex: none; }
 .nr > button[data-act=fs] { display: inline-flex; align-items: center; justify-content: center; width: 30px; height: 30px; border-radius: 15px; color: var(--accent); background: rgba(14,14,14,.7); box-shadow: inset 0 0 0 1px rgba(255,255,255,.1); }
-.nlive { padding: 0 12px; font: 500 13px var(--ui); white-space: nowrap; font-variant-numeric: tabular-nums; height: 30px; border-radius: 15px; background: rgba(14,14,14,.7); box-shadow: inset 0 0 0 1px rgba(255,255,255,.1); }
-.nlive i { display: inline-block; width: 6px; height: 6px; border-radius: 50%; background: var(--accent); margin-right: 7px; vertical-align: 1px; }
+.nr > .nlive { flex: 0 1 auto; min-width: 0; }
+.nlive .nm { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.nlive i, .nlive em { flex: none; }
+.nlive { display: flex; align-items: center; padding: 0 12px; font: 500 13px var(--ui); white-space: nowrap; font-variant-numeric: tabular-nums; height: 30px; border-radius: 15px; background: rgba(14,14,14,.7); box-shadow: inset 0 0 0 1px rgba(255,255,255,.1); }
+.nlive i { display: block; width: 6px; height: 6px; border-radius: 50%; background: var(--accent); margin-right: 7px; }
 .nlive em { font-style: normal; color: var(--muted); font-weight: 400; margin-left: 6px; }
 #fs.paged #art { opacity: .13; }
 /* Home with its Picture block switched off. */
@@ -383,7 +398,7 @@ html.wide #view { visibility: hidden; }
 .pg canvas.art { margin: 0 auto; }
 .pg .box[style] { flex: none !important; min-height: 240px; }
 .pg .cal.months button { height: 76px; }
-.pg .tabs { width: 300px; }
+.pg .tabs { width: 300px; max-width: 100%; }
 .pfield { margin-top: 20px; display: flex; flex-direction: column; gap: 6px; }
 .pg input.field, .pg select.field, .pg textarea.box { max-width: 520px; }
 .msplit { box-sizing: border-box; max-width: 1200px; height: 100%; margin: 0 auto; padding: 0 24px; display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); grid-template-rows: minmax(0, 1fr); gap: 48px; }
@@ -409,17 +424,25 @@ html.wide #view { visibility: hidden; }
 .apop .item:last-child { border-bottom: 0; }
 .apop-on { display: flex; flex-direction: column; gap: 6px; padding: 8px 0 10px; border-bottom: 1px solid var(--line); }
 .apop-on select.field { height: 36px; }
-/* The widgets wrap and shrink with the window, so switching one on always shows it. */
-.cwid { display: flex; flex-wrap: wrap; justify-content: flex-end; align-items: flex-end; gap: 12px 16px; }
-.cwid .widget { flex: 0 1 288px; min-width: 200px; box-sizing: border-box; padding: 12px 14px 14px; border-radius: 10px; background: rgba(14,14,14,.7); box-shadow: inset 0 0 0 1px rgba(255,255,255,.1); -webkit-backdrop-filter: blur(10px); backdrop-filter: blur(10px); }
+/* The widgets wrap and shrink with the window, so switching one on always shows it. Side by side they are one height:
+   each has its title at the top and what it shows along the bottom. */
+.cwid { display: flex; flex-wrap: wrap; justify-content: flex-end; align-items: stretch; gap: 12px 16px; }
+.cwid .widget { flex: 0 1 288px; min-width: 200px; display: flex; box-sizing: border-box; padding: 12px 14px 14px; border-radius: 10px; background: rgba(14,14,14,.7); box-shadow: inset 0 0 0 1px rgba(255,255,255,.1); -webkit-backdrop-filter: blur(10px); backdrop-filter: blur(10px); }
+.cwid .wbtn { flex: 1; min-width: 0; }
+.cwid .wtitle { margin-bottom: auto; }
+.cwid .minical { grid-template-rows: repeat(7, auto); }
+.cwid .minical i { aspect-ratio: 1; }
 @media (max-width: 1099px) { .nlive .nm { display: none; } .nlinks button { padding: 0 10px; } }
-@media (max-width: 899px) { .nav .mark .who { display: none; } .where::after { content: ''; } .nlive { display: none; } .msplit { gap: 24px; } .mright { padding-left: 24px; } .ssplit { grid-template-columns: 150px minmax(0, 1fr); gap: 24px; } .cpicks { gap: 16px; } .cpick { min-width: 0; } .cin .stats { gap: 24px; } .cbot { left: 24px; right: 24px; } }
+@media (max-width: 899px) { .nav .mark .who { display: none; } .where::after { content: ''; } .nlive { display: none; } .msplit { gap: 24px; } .mright { padding-left: 24px; } .ssplit { grid-template-columns: 150px minmax(0, 1fr); gap: 24px; } .cpicks { gap: 16px; } .cpick { min-width: 0; } .cin .stats { gap: 24px; } .cbot { left: 24px; right: 24px; } .pg .ugrid { gap: 32px; } }
+@media (max-width: 759px) { .pg .ugrid { grid-template-columns: minmax(0, 1fr); } }
 
-/* A short window keeps the picture: the usage widget shows its total without the calendar. */
-@media (max-height: 640px) { .cwid .minical { display: none; } }
+/* A short window keeps the picture: the usage widget's calendar is drawn flat, as tall as the GPUs beside it. A window
+   too short for the widgets and the top bar both shows Home without them. */
+@media (max-height: 640px) { .cwid .minical { grid-template-rows: repeat(7, 5px); } .cwid .minical i { aspect-ratio: auto; border-radius: 1px; } }
+@media (max-height: 379px) { .cwid { display: none; } }
 
 /* For people who asked for less motion. */
-@media (prefers-reduced-motion: reduce) { #art, #art .color, .frame .screen::after { transition: none; } }
+@media (prefers-reduced-motion: reduce) { #art, #art .color, .frame .screen::before, .frame .screen::after { transition: none !important; } }
 .pfield input.field, .pfield select.field { max-width: none; }
 /* A newer version is out: the pill at the top that leads to it. */
 .upill { padding: 0 12px; height: 30px; font: 500 13px var(--ui); color: var(--accent); white-space: nowrap; flex: none; }
