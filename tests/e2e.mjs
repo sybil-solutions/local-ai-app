@@ -154,10 +154,21 @@ try {
   const mine = (await state(PORT, 'here')).runs.find((r) => r.recipe === 'e2e/fast');
   check('the model starts and Home shows it running', mine?.phase === 'ready' && /Swift One/.test(await text('.cin .nname')));
   check('the top bar shows it live', /tok\/s/.test(await text('.nlive')));
+  // The top bar's parts keep to their own room, however long the running model's name is and however narrow the window.
+  const crowded = () => page(`(() => { const box = (e) => e.getBoundingClientRect(), on = (q) => [...document.querySelectorAll(q)].filter((e) => e.getClientRects().length), over = (list) => list.map(box).filter((a, i, all) => all.some((b, j) => j > i && Math.min(a.right, b.right) - Math.max(a.left, b.left) > 1)).length; const pill = on('.nlive')[0]; return over(on('.nav > *')) + over(on('.nr > *')) + (pill ? on('.nlive > *').filter((e) => box(e).right > box(pill).right + 1).length : 0); })()`);
+  check('nothing in the top bar runs into anything else', (await crowded()) === 0, `${await crowded()} parts overlap`);
+  await call('Emulation.setDeviceMetricsOverride', { width: 660, height: 700, deviceScaleFactor: 1, mobile: false });
+  await until('the window to narrow', () => page('innerWidth === 660 && !!document.querySelector(".nav")'), 5000).catch(() => {});
+  check('nor in a narrow window', (await crowded()) === 0, `${await crowded()} parts overlap at ${await page('innerWidth')} px`);
+  await call('Emulation.clearDeviceMetricsOverride');
+  await until('the window to widen again', () => page('innerWidth > 660'), 5000).catch(() => {});
   // The picture behind Home is lit while a model runs: all of it at once, with no shape that grows or shrinks over it.
   const light = () => page('(() => { const c = getComputedStyle(document.querySelector("#art .color")); return c.opacity + " " + c.maskImage; })()');
   const lit = await until('the picture to light', async () => (await light()) === '1 none', 5000).then(() => true, () => false);
   check('the picture is lit as a whole while a model runs', lit, await light());
+  // It is in view only once it has been read and a screen drawn with it, so a window never opens on another picture or a darker one.
+  const inView = () => page('document.documentElement.dataset.pic + " " + getComputedStyle(document.querySelector("#art")).opacity');
+  check('the picture is in view', await until('the picture to be in view', async () => (await inView()) === 'on 1', 5000).then(() => true, () => false), await inView());
   check('Home shows its live numbers', /Decode tok\/s/.test(await text('.cin .stats')));
 
   // 3. Open an agent on it. With no terminal to open, the app hands over the command, which names the exact model.
@@ -205,6 +216,9 @@ try {
   await press('[data-nav=home]');
   const widgets = await shows('Home\'s widgets', '#ui .cwid', /GPUs/, 10000);
   check('switching a block on shows its data on Home', /Usage/.test(widgets) && /GPU 0/.test(widgets) && /GPU 1/.test(widgets), widgets);
+  // Side by side the widgets are one height, under the top bar and over Home's strip.
+  const placed = JSON.parse(await page(`(() => { const box = (s) => [...document.querySelectorAll(s)].map((e) => e.getBoundingClientRect()), w = box('#ui .cwid .widget'), bar = box('.nav')[0], strip = box('.cin')[0]; return JSON.stringify({ n: w.length, tops: new Set(w.map((b) => Math.round(b.top))).size, bottoms: new Set(w.map((b) => Math.round(b.bottom))).size, clear: w.every((b) => b.top >= bar.bottom && b.bottom <= strip.top) }); })()`));
+  check('Home\'s widgets line up, clear of the top bar and the strip', placed.n === 2 && placed.tops === 1 && placed.bottoms === 1 && placed.clear, JSON.stringify(placed));
   await press('[data-nav=home-edit]');
   await press('[data-nav=background]');
   await press('[data-act=bg][data-bg=fresco]');
