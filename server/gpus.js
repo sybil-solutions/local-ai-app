@@ -3,7 +3,7 @@
 import { spawn } from 'node:child_process';
 import { readdirSync, readFileSync, realpathSync } from 'node:fs';
 import { freemem, totalmem } from 'node:os';
-import { basename, join } from 'node:path';
+import { join } from 'node:path';
 import { run } from './util.js';
 
 // LOCAL_AI_GPU=nvidia looks for NVIDIA cards even on a Mac (the tests use it to exercise the Docker path).
@@ -145,8 +145,8 @@ export function amdCards(text) {
   return text.split(/\n(?=\S)/).map((block) => {
     const [, address, kind, chip] = /^(\S+) ([^:]+): Advanced Micro Devices, Inc\. \[AMD\/ATI\] ([^\n]*)/.exec(block) || [];
     if (!address || !/VGA|Display|3D/.test(kind)) return null;
-    const named = /\[([^\]]+)\]/.exec(chip)?.[1];
-    return { address, names: named ? spelled(named).map((n) => `AMD ${n}`) : [`AMD ${chip.replace(/\s*\(rev \w+\)\s*$/, '')}`] };
+    const plain = chip.replace(/\s*\((?:rev|prog-if)[^)]*\)/g, '').trim(), named = /\[([^\]]+)\]/.exec(plain)?.[1];
+    return { address, names: named ? spelled(named).map((n) => `AMD ${n}`) : [`AMD ${plain}`] };
   }).filter(Boolean).sort((a, b) => a.address.localeCompare(b.address));
 }
 // libdrm's table as text, and the name it has for a device and revision ("744C", "C8"): `AMD Radeon RX 7900 XTX`.
@@ -195,9 +195,6 @@ export function readCpu() {
   const ram = avx2 ? systemMemory() : null;
   return ram ? { name: 'x86-64 CPU (AVX2)', total: ram.total, used: ram.used, util: null, power: null, temp: null, backend: 'cpu', shared: true } : null;
 }
-
-// The render node's name (renderD128), which is how a container that was given the card names it.
-export const nodeName = (gpu) => basename(gpu.node);
 
 // Each GPU as { index, name, total, used, util, power, temp } with memory in MiB. No GPUs is an empty list. An Intel
 // or AMD card also has `backend`, its render `node` and the name of the `link` to it under /dev/dri/by-path.

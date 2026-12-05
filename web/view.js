@@ -29,6 +29,7 @@ const NEEDS_RUN = new Set(['chooser', 'runthis', 'logs']);
 function paint(force) {
   if (s.nav && (!s.snap || !D() || (NEEDS_RUN.has(s.nav) && !run()))) s.nav = null;
   const state = resolve(), id = s.nav || state, wide = isFull();
+  if (s.agentsOpen && state !== 'awake' && state !== 'opened') s.agentsOpen = false; // its model is gone: the list of agents closes with it
   root.classList.toggle('wide', wide);
   root.classList.toggle('boot', state === 'boot');
   if (wide) {

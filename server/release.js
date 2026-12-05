@@ -17,7 +17,7 @@ MCowBQYDK2VwAyEA3mMeETkKjyAUWMiAbtXuQfiPupsttuIYgyDDK1ToOH0=
 const TESTING = process.env.LOCAL_AI_STAND_INS === '1';
 const KEY = createPublicKey(TESTING && process.env.LOCAL_AI_RELEASE_KEY ? process.env.LOCAL_AI_RELEASE_KEY : RELEASE_KEY);
 const BASE = (TESTING && process.env.LOCAL_AI_RELEASES_URL) || 'https://github.com/sybil-solutions/local-ai-releases/releases';
-export const LIST = 'local-ai-update.json';
+const LIST = 'local-ai-update.json';
 export const pageOf = (version) => `${BASE.startsWith('https://github.com/') ? BASE : 'https://github.com/sybil-solutions/local-ai-releases/releases'}/tag/v${version}`;
 
 // x.y.z only: what releases are numbered with. A prerelease or anything else is not a version to update to.
@@ -29,7 +29,7 @@ export const newer = (a, b) => {
   return false;
 };
 
-const get = (url, signal) => fetch(url, { redirect: 'follow', headers: { 'user-agent': 'local-ai' }, signal: AbortSignal.any([AbortSignal.timeout(20000), ...(signal ? [signal] : [])]) });
+const get = (url) => fetch(url, { redirect: 'follow', headers: { 'user-agent': 'local-ai' }, signal: AbortSignal.timeout(20000) });
 
 // The newest release's list, checked. Returns { version, notes, files }, or throws why it is not to be trusted.
 export async function latest() {
@@ -49,13 +49,13 @@ export async function latest() {
 
 // Downloads one file of a release into Local AI's own folder, and keeps it only when it is the file the signed list
 // names. Returns its path. `progress` is told the fraction done.
-export async function download(release, name, progress = () => {}, signal) {
+export async function download(release, name, progress = () => {}) {
   const want = release.files[name];
   if (!want) throw new Error(`Release ${release.version} has no ${name}`);
   const dir = at('updates'), file = join(dir, `${release.version}-${name}`), part = `${file}.part`;
   mkdirSync(dir, { recursive: true, mode: 0o700 });
   try { if (statSync(file).size === want.size && await hashOf(file) === want.sha256) return file; } catch { /* not downloaded yet */ }
-  const res = await fetch(`${BASE}/download/v${release.version}/${name}`, { redirect: 'follow', headers: { 'user-agent': 'local-ai' }, signal });
+  const res = await fetch(`${BASE}/download/v${release.version}/${name}`, { redirect: 'follow', headers: { 'user-agent': 'local-ai' } });
   if (!res.ok || !res.body) throw new Error(`The download stopped: GitHub answered ${res.status}`);
   const hash = createHash('sha256'), out = createWriteStream(part, { mode: 0o600 });
   let size = 0, told = 0;

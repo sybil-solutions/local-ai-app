@@ -3,7 +3,7 @@
 import { closeCrop, delPic, editPic, loadOwn, pickBg, saveCrop, setTone, usePic } from './art.js';
 import { markdown } from './markdown.js';
 import { STATE } from './screens.js';
-import { agentScoped, all, api, cardKey, chosen, homeCfg, isFull, model, outdated, picks, run, runHost, s, scoped, send, shellWindow, store } from './state.js';
+import { agentScoped, all, api, cardKey, chosen, homeCfg, isFull, model, others, outdated, picks, run, runHost, s, scoped, send, shellWindow, store } from './state.js';
 import { fitWindow, layout, render } from './view.js';
 
 const sleep = (ms) => new Promise((done) => setTimeout(done, ms));
@@ -17,10 +17,23 @@ async function load(path, use) {
   use(answer);
   render(true);
 }
+// Puts text on the clipboard. A page opened from another machine over plain http is given no clipboard by the
+// browser, so there the text is copied the old way, from a field.
+async function copyText(text) {
+  if (navigator.clipboard) return navigator.clipboard.writeText(text);
+  const field = Object.assign(document.createElement('textarea'), { value: text });
+  field.style.cssText = 'position:fixed;opacity:0';
+  document.body.append(field);
+  field.select();
+  const done = document.execCommand('copy');
+  field.remove();
+  if (!done) throw new Error('Could not copy it. Select the text and copy it yourself');
+  return undefined;
+}
 // A model card is the same for everyone looking at that recipe on that machine, so it is fetched once.
 async function loadCard(id) {
   const k = cardKey(id);
-  if (!id || s.cards[k]) return;
+  if (!id || (s.cards[k] && !s.cards[k].error)) return; // one that could not be fetched is asked for again
   s.cards[k] = await api(scoped(`card?id=${encodeURIComponent(id)}`)).then((c) => ({ ...c, html: c.md ? markdown(c.md) : '' }), (e) => ({ error: e.message }));
   render();
 }
@@ -36,7 +49,7 @@ export const LOAD = {
     if (got.stale) setTimeout(() => { if (s.nav === 'machines') LOAD.machines(); }, 1700);
   },
   logs: () => { s.logText = 'Loading'; return load(`runs/${run().id}/logs?tail=60`, (out) => { s.logText = out.text.trim() || 'Nothing was printed'; }); },
-  'adv-models': () => isFull() && loadCard(s.modelOpen || chosen()?.id),
+  'adv-models': () => isFull() && loadCard((model(s.modelOpen) || chosen() || others()[0])?.id), // the model the page shows (desktop.js ModelsPage)
   'model-page': () => loadCard(s.modelOpen),
   'app-update': () => send('app/check').catch(() => {}),
   approve: () => load(`recipe?id=${encodeURIComponent(s.asking)}`, (recipe) => { s.look = recipe; }),
@@ -111,7 +124,7 @@ export const ACTS = {
     const r = run(), host = runHost(), agent = d.agent || host.state.agent;
     if (agent && agent !== host.state.agent) await send(agentScoped('settings'), 'POST', { agent });
     const out = await send('open', 'POST', { agent, device: s.dev === -1 ? 'self' : s.dev, port: r.id, ...(host.local ? { folder: s.snap.folder } : { on: host.i }) });
-    s.opened = r.id;
+    s.opened = `${r.id}:${r.since}`; // this run, not whichever model is next given its port
     s.runOnName = host.local ? null : host.name;
     go('home');
     if (!out.opened) { s.command = out.command; go('runthis'); } else if (out.note) s.note = out.note;
@@ -120,12 +133,12 @@ export const ACTS = {
   agent: (d) => send(agentScoped('agents'), 'POST', { id: d.agent }),
   updateall: () => Promise.all(outdated().map((h) => send(agentScoped('agents'), 'POST', { id: h.id }))),
   copy: async (d, el) => {
-    await navigator.clipboard.writeText(d.copy ?? el.closest('.screen').querySelector('.mono').innerText);
+    await copyText(d.copy ?? el.closest('.screen').querySelector('.mono').innerText);
     el.classList.add('copied');
     setTimeout(() => el.classList.remove('copied'), 1200);
     return 'keep';
   },
-  use: (d) => { s.dev = +d.dev; s.sel = s.opened = s.usage = s.ends = null; go('home'); },
+  use: (d) => { s.dev = +d.dev; s.sel = s.opened = s.usage = s.ends = s.modelOpen = null; go('home'); },
   uselinked: () => ACTS.use({ dev: Math.max(-1, s.snap.devices.findIndex((x) => x.url === s.link.url)) }),
   // A machine of yours with Local AI is connected; one without gets it installed first, by this computer, over SSH.
   // The install runs on its own, so the page stays usable while it does.
@@ -180,8 +193,8 @@ export const ACTS = {
   appdownload: () => send('app/download'),
   appupdate: () => send('app/update'),
   appcheck: () => send('app/check'),
-  savetoken: async () => { await send(scoped('settings'), 'POST', { hfToken: s.form.token || '' }); s.form.token = ''; go('back'); },
-  removetoken: async () => { await send(scoped('settings'), 'POST', { hfToken: '' }); go('back'); },
+  savetoken: async () => { await send(scoped('settings'), 'POST', { hfToken: s.form.token || '' }); s.form.token = ''; go(s.trail.length ? 'back' : 'hf-token'); },
+  removetoken: async () => { await send(scoped('settings'), 'POST', { hfToken: '' }); go(s.trail.length ? 'back' : 'hf-token'); },
   draft: (d) => { s.draft[d.k] = d.k === 'kv' ? d.v : +d.v; s.draft.touched.add(d.k); },
   saveedit: async () => {
     const { raw: original, touched, ctx, seqs, cards, kv } = s.draft, recipe = structuredClone(original), L = recipe.launch, args = split(s.draft.args);
@@ -208,7 +221,7 @@ export const ACTS = {
     s.full = !s.full;
     store('la-full', s.full ? '1' : '0');
     if (s.full) await fitWindow(false); // the window gets its room back before it fills the screen
-    if (s.full) root.requestFullscreen?.().catch(() => {}); else if (document.fullscreenElement) await document.exitFullscreen().catch(() => {});
+    if (s.full) root.requestFullscreen?.().catch(() => {}); else if (document.fullscreenElement) await Promise.race([document.exitFullscreen().catch(() => {}), sleep(1500)]); // a window that never answers must not hold every other press
     if (!s.full) await fitWindow(true);
     if (shellWindow) setTimeout(layout, 300); // the window has changed size; a window in the background may not say so
   },

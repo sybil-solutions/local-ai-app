@@ -87,9 +87,13 @@ else
 fi
 cat SHA256SUMS
 echo "Checking the published files on Windows, macOS and Linux"
+newest_check() { gh run list --repo "$REPO" --workflow check.yml --limit 1 --json databaseId --jq '.[0].databaseId // empty'; }
+BEFORE="$(newest_check)"
 gh workflow run check.yml --repo "$REPO" -f tag="v$VERSION"
-sleep 8 # until the run it started is listed
-CHECK="$(gh run list --repo "$REPO" --workflow check.yml --limit 1 --json databaseId --jq '.[0].databaseId')"
+# The run it started is the one that was not listed before. An older, finished run must not stand in for it.
+CHECK=""
+for _ in $(seq 1 30); do CHECK="$(newest_check)"; [ -n "$CHECK" ] && [ "$CHECK" != "$BEFORE" ] && break; CHECK=""; sleep 2; done
+[ -n "$CHECK" ] || { echo "The check did not start, so v$VERSION was not made the newest release. Start it by hand: gh workflow run check.yml --repo $REPO -f tag=v$VERSION"; exit 1; }
 gh run watch "$CHECK" --repo "$REPO" --exit-status --interval 15 >/dev/null || { echo "The check failed, so v$VERSION was not made the newest release: gh run view $CHECK --repo $REPO --log-failed"; exit 1; }
 gh release edit "v$VERSION" --repo "$REPO" --prerelease=false --latest
 echo "Local AI $VERSION is the newest release"

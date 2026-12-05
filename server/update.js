@@ -75,8 +75,12 @@ async function checkGit() {
   try { next = JSON.parse((await git('show', '@{u}:package.json')).stdout).version; } catch { /* no upstream yet */ }
   set({ latest: behind.length ? (next && next !== state.version ? next : 'a newer build') : null, notes: behind.slice(0, 6), url: null });
 }
-// The server installs as soon as it has the update; the app is restarted by its person.
-const automatically = () => (state.kind === 'app' ? download() : state.kind === 'git' ? update() : download().then((ok) => ok && update())).catch(() => {});
+// The server installs as soon as it has the update; the app is restarted by its person. Installing restarts the
+// server, and a model that is still starting (its weights downloading, say) would be dropped by that, so it waits:
+// the next check, four hours on, tries again.
+let starting = () => false;
+export const waitFor = (fn) => { starting = fn; };
+const automatically = () => (state.kind === 'app' ? download() : starting() ? Promise.resolve() : state.kind === 'git' ? update() : download().then((ok) => ok && update())).catch(() => {});
 
 // Downloads the newer release's file for this machine and checks it against the signed list. Resolves whether it did.
 export async function download() {
@@ -144,7 +148,7 @@ async function installLinux(tarball, to) {
   let said = null;
   try { said = JSON.parse(readFileSync(join(dir, 'package.json'), 'utf8')).version; } catch { /* checked below */ }
   if (said !== to || !existsSync(join(dir, 'install.sh')) || !existsSync(join(dir, 'server', 'index.js'))) throw new Error('The update is not a copy of Local AI');
-  const unit = `local-ai-update-${Date.now()}`, path = [dirname(process.execPath), ...(process.env.PATH || '').split(':')].filter(Boolean).join(':');
+  const unit = `local-ai-update-${Date.now()}`, path = [...new Set([dirname(process.execPath), ...(process.env.PATH || '').split(':')].filter(Boolean))].join(':'); // each folder once: the installer writes this into the service
   const env = { LOCAL_AI_SHIPPED: 'update', LOCAL_AI_DIR: ROOT, PATH: path, ...(process.env.SHELL ? { SHELL: process.env.SHELL } : {}) };
   const started = await run('systemd-run', ['--user', '--collect', '--quiet', `--unit=${unit}`, ...Object.entries(env).map(([k, v]) => `--setenv=${k}=${v}`), 'bash', join(dir, 'install.sh')], { timeout: 20000 });
   if (started.code) throw new Error(`The installer could not be started: ${started.stderr.trim().split('\n').pop() || 'systemd-run failed'}`);

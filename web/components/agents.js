@@ -5,7 +5,7 @@ import { Button, Field, Select } from './controls.js';
 
 // mode 'open': a press opens it on the running model. mode 'agent': a press makes it the default, and it can be installed or updated.
 function AgentRow(h, mode, host) {
-  const failed = h.job?.phase === 'failed', change = data({ act: 'agent', agent: h.id }), why = attrs({ title: h.job?.error || '' });
+  const failed = h.job?.phase === 'failed', change = data({ act: 'agent', agent: h.id }), why = attrs({ title: h.job?.error || false });
   if (h.job?.phase === 'running') return html`<div class="item vrow busy"><span><b>${h.name}</b><small>${h.job.kind === 'update' ? 'Updating…' : 'Installing…'}</small></span><i class="instbar"></i></div>`;
   // One that cannot be installed from here is downloaded from its own page.
   if (!h.installed && !h.canInstall) return html`<div class="item vrow"><span class="vpick"><span><b>${h.name}</b><small>Not installed</small></span></span>${h.site && html`<a class="inst vact" href="${h.site}" target="_blank" rel="noopener">Download</a>`}</div>`;

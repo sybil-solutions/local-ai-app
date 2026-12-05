@@ -178,6 +178,9 @@ export async function open(agent, target, folder, targets = [target]) {
   const vars = Object.entries(env);
   let command;
   if (WIN) {
+    // A model's name comes from wherever the model does (a connected machine, a port that answered). Characters cmd
+    // acts on would run as commands from inside `set`, so a name that has one is not passed.
+    if ([folder, ...vars.map(([, v]) => v), ...args].some((v) => /[%&|<>^!\r\n]/.test(String(v)))) fail(400, 'That model or folder has a character in its name that can’t be passed to an agent on Windows');
     command = [`cd /d "${folder}"`, ...vars.map(([k, v]) => `set "${k}=${v}"`), [bin, ...args].map((a) => `"${String(a).replace(/"/g, '""')}"`).join(' ')].join(' & ');
     writeFileSync(script, `@echo off\r\n${command}\r\n`);
   } else {

@@ -59,6 +59,7 @@ async function begin(id, picked) {
   if (runs.has(port)) fail(409, 'Another launch just started, try again');
   const need = recipe.launch.cards || 1;
   const free = freeGpus().filter((g) => fitsCard(recipe, cardFor(g))).map((g) => g.index);
+  if (picked != null && !Array.isArray(picked)) fail(400, 'gpus must be a list');
   const gpus = picked?.length ? picked : free.slice(0, need);
   if (gpus.length !== need || new Set(gpus).size !== need || gpus.some((g) => !free.includes(g))) fail(409, reachOf(recipe) === 'cpu' ? 'Another model is running on the processor' : `Needs ${need} free GPU${need > 1 ? 's' : ''}; ${free.length} free`);
   const r = { id: port, recipe: id, host, name: label(id), url: `http://${ENGINE_HOST}:${port}`, gpus, phase: 'queued', detail: 'Queued', progress: null, error: null, since: Date.now(), busy: true, abort: new AbortController(), apis: null, stats: null, misses: 0 };
@@ -146,6 +147,7 @@ export async function tick() {
   ticking = true;
   try {
     status.gpus = withProcessor(await readGpus());
+    for (const gpu of status.gpus) if (isHeld(gpu)) gpu.busy = true; // held when Docker was last asked: not free while it is asked again
     const listedAt = Date.now();
     await adoptHosts();
     await Promise.all([...runs.values()].filter((r) => r.host).map(checkHost));

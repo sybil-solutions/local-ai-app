@@ -177,9 +177,11 @@ function view(id) {
     cards: whole(recipe.launch.cards, 1), machines: whole(recipe.launch.machines, 1), engine: ENGINES[String(recipe.engine || '').split(/[-@]/)[0]] || 'Custom', ctx: whole(recipe.launch.ctx),
     vision: !!recipe.launch.vision, tps: measured?.c1 ?? amount(proof?.tps), smart: amount(aa?.index), seqs: whole(recipe.launch.seqs, 1),
     speed: { c1: measured?.c1 ?? amount(proof?.tps), c4: measured?.c4 ?? null, c8: measured?.c8 ?? null, measured: !!measured, exact: measured?.exact ?? true, ttft: measured?.ttft ?? null, at: measured?.at ?? null,
-      legacy: !measured && !!proof?.legacy }, // its only speed is from the registry's older acceptance, which did not measure speed the way the lab does now sizeGb: amount(own(catalog.builds, recipe.weights)?.size_gb),
+      legacy: !measured && !!proof?.legacy }, // its only speed is from the registry's older acceptance, which did not measure speed the way the lab does now
+    sizeGb: amount(own(catalog.builds, recipe.weights)?.size_gb),
     released: typeof model?.released === 'string' ? model.released : null, loadS: loadSeconds(id),
-    think: !!model?.reasoning, tools: /tool-call-parser|enable-auto-tool-choice|--jinja/.test(text) || String(proof?.gates || '').split(' ').includes('tools'), // its arguments say so, or the lab saw it call one kv: /--kv-cache-dtype[= ](?!auto)(\S+)/.exec(text)?.[1] || null,
+    think: !!model?.reasoning, tools: /tool-call-parser|enable-auto-tool-choice|--jinja/.test(text) || String(proof?.gates || '').split(' ').includes('tools'), // its arguments say so, or the lab saw it call one
+    kv: /--kv-cache-dtype[= ](?!auto)(\S+)/.exec(text)?.[1] || null,
   };
 }
 
@@ -238,11 +240,12 @@ function nearest(vramGb) {
   return Object.entries(catalog.cards).filter(([, c]) => c.backend === 'nvidia' && c.vram_gb && c.vram_gb <= vramGb + 1 && size(c))
     .sort(([, a], [, b]) => b.vram_gb - a.vram_gb || size(b) - size(a))[0]?.[0] ?? null;
 }
-// An Apple chip runs only recipes made for it: a Metal card whose name is exactly the chip's (an M4 Pro is not an M4),
-// with no fallback to an NVIDIA card of similar memory.
+// An Apple chip runs only recipes made for it: a card whose name is exactly the chip's (an M4 Pro is not an M4), with
+// no fallback to an NVIDIA card of similar memory. Its backend is Metal, or CPU where the registry tested the chip
+// without its GPU too (the 8 GB M1).
 function appleCard(gpuName, vramGb) {
   const n = norm(gpuName);
-  return Object.entries(catalog.cards).find(([, c]) => c.backend === 'metal' && Math.abs(c.vram_gb - vramGb) <= 1
+  return Object.entries(catalog.cards).find(([, c]) => (c.backend === 'metal' || (c.backend === 'cpu' && /^apple/.test(norm(c.name)))) && Math.abs(c.vram_gb - vramGb) <= 1
     && [norm(c.name), ...(c.match?.names || [])].includes(n))?.[0] ?? null;
 }
 // An AMD card is looked for by name among the registry's AMD cards, those tested with ROCm and with Vulkan alike. A

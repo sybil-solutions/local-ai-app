@@ -4,7 +4,7 @@ import { Icon } from './icons.js';
 
 // A button. It does something (`act` names an entry in ACTS), opens a screen (`go`) or jumps to a section (`nav`);
 // `data` rides along as data-* values for the action. kind is '', 'go' (the main action) or 'neg' (stop, cancel).
-export const Button = ({ label, act, go, nav, kind = '', data: values, disabled, title, aria, style }) => html`<button class="btn ${kind}"${data({ act, go, nav, ...values })}${attrs({ disabled, title, 'aria-label': aria, style })}>${label}</button>`;
+export const Button = ({ label, act, go, nav, kind = '', data: values, disabled, aria, style }) => html`<button class="btn ${kind}"${data({ act, go, nav, ...values })}${attrs({ disabled, 'aria-label': aria, style })}>${label}</button>`;
 // The main button with a small one beside it for the other choices.
 export const Split = (main, side) => html`<div class="two">${main}${side}</div>`;
 // A link that looks like a button, for a page outside the app.
@@ -24,4 +24,4 @@ export const Segmented = ({ choices, on, act, data: values, kind = 'seg' }) => h
 export const ScreenTabs = (tabs, on) => html`<div class="tabs two">${tabs.map(([go, label]) => html`<button class="${go === on ? 'on' : ''}"${data({ go })}>${label}</button>`)}</div>`;
 // Text that is copied when you press it. `show` is what is displayed when that differs (a key shown as dots).
 export const CopyField = (text, show = text) => html`<button class="addr"${data({ act: 'copy', copy: text })}><span>${show}</span><small>Copy</small></button>`;
-export const IconButton = ({ icon, size, go, act, label, cls }) => html`<button${attrs({ class: cls })}${data({ go, act })} aria-label="${label}" title="${label}">${Icon(icon, size)}</button>`;
+export const IconButton = ({ icon, go, act, label, cls }) => html`<button${attrs({ class: cls })}${data({ go, act })} aria-label="${label}" title="${label}">${Icon(icon)}</button>`;

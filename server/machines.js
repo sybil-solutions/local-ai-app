@@ -1,5 +1,7 @@
 // Your other machines. Connected ones are polled and their API is proxied; Tailscale says which computers are yours at all.
 import { spawn } from 'node:child_process';
+import { existsSync } from 'node:fs';
+import { join } from 'node:path';
 import { bytesUpTo, config, jsonUpTo, event, fail, PAYLOAD, PORT, run, saveConfig } from './util.js';
 
 const remote = new Map();
@@ -69,7 +71,7 @@ const unpackAndInstall = (mode) => `T="$(mktemp -d)" || exit 1; tar -xz -C "$T" 
 // The app's files as one stream. A Mac's tar would add each file's Mac-only attributes, which another system unpacks
 // as a ._ file beside it or warns about, so there they are left out.
 const PLAIN = process.platform === 'darwin' ? ['--no-xattrs', '--no-mac-metadata'] : [];
-export const pack = () => spawn('tar', [...PLAIN, '-czf', '-', '-C', PAYLOAD, 'server', 'web', 'package.json', 'install.sh', 'README.md'], { stdio: ['ignore', 'pipe', 'ignore'], env: { ...process.env, COPYFILE_DISABLE: '1' } });
+export const pack = () => spawn('tar', [...PLAIN, '-czf', '-', '-C', PAYLOAD, 'server', 'web', 'package.json', 'install.sh', ...(existsSync(join(PAYLOAD, 'README.md')) ? ['README.md'] : [])], { stdio: ['ignore', 'pipe', 'ignore'], env: { ...process.env, COPYFILE_DISABLE: '1' } });
 const ship = (host, mode) => new Promise((done) => {
   const tar = pack();
   const ssh = spawn('ssh', ['-o', 'BatchMode=yes', '-o', 'ConnectTimeout=8', '-o', 'StrictHostKeyChecking=accept-new', '--', host, unpackAndInstall(mode)], { stdio: ['pipe', 'pipe', 'pipe'] });
@@ -212,7 +214,7 @@ export async function add({ url, key, name }) {
 }
 
 export function remove(index) {
-  const i = index === null ? -1 : +index;
+  const i = /^\d+$/.test(index ?? '') ? +index : -1;
   if (!config.devices[i]) fail(404, 'No such device');
   config.devices.splice(i, 1);
   saveConfig();

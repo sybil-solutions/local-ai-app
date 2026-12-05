@@ -37,7 +37,7 @@ function classify(text) {
 }
 
 export function setFailed(r, error, logs = '') {
-  if (!r.external && !r.readyAt) telemetry.record('failed');
+  if (!r.external && !r.readyAt && !r.seen) telemetry.record('failed'); // a start that failed; not a container found already stopped
   update(r, { phase: 'failed', error, failure: classify(`${logs}\n${error}`), detail: null, progress: null, busy: false });
   event('error', 'run.failed', { id: r.id, recipe: r.recipe, error });
 }

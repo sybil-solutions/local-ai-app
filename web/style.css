@@ -32,10 +32,8 @@ html.boot .frame .screen > *, html.boot #ui > * { animation: late .3s .5s both; 
 .who { filter: blur(5px); transition: filter .15s; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 /* A long machine name is cut short; the buttons beside it always fit. */
 .top .mark.chip { min-width: 0; flex: 0 1 auto; }
-.top .topr.chip { flex: none; }
 .mark.chip:hover .who, .mark.chip:focus-visible .who { filter: none; }
-.mark.chip i { margin: 0; vertical-align: 0; flex: none; }
-.top .topr.chip { gap: 0; padding: 0 2px; }
+.top .topr.chip { flex: none; gap: 0; padding: 0 2px; }
 .top .topr.chip button { width: 30px; height: 30px; border-radius: 15px; color: var(--accent); display: inline-flex; align-items: center; justify-content: center; }
 .chip button:hover, .nav .mark.chip:hover { background-color: rgba(255,255,255,.08); }
 .topr { display: flex; align-items: center; }
@@ -84,7 +82,6 @@ a.btn { line-height: 40px; text-decoration: none; box-sizing: border-box; }
 .kv .label, .kv b { display: flex; align-items: center; border-bottom: 1px solid var(--line); padding: 11px 0; }
 .kv b { justify-content: flex-end; font: 500 14px var(--ui); font-variant-numeric: tabular-nums; }
 .kv.small .label, .kv.small b { padding: 6px 0; font-size: 12px; }
-.kv.small b { font-weight: 500; }
 .box { font: 400 12px/1.6 var(--ui); border: 1px solid var(--line); border-radius: 4px; padding: 10px; color: var(--muted); overflow-wrap: anywhere; }
 .box.mono { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 11px; color: #d6d3cd; }
 .box.pre { white-space: pre-wrap; }
@@ -133,7 +130,6 @@ input[type=range] { width: 100%; margin: 0; accent-color: var(--accent); }
 .ics { display: inline-flex; align-items: center; gap: 7px; flex: none; }
 .chev { display: inline-flex; margin-left: 2px; color: var(--muted); }
 .item small svg { display: block; }
-.mark i { display: inline-block; width: 6px; height: 6px; border-radius: 50%; background: var(--accent); margin-right: 7px; vertical-align: 2px; }
 .quiet { display: block; margin: -2px auto 0; min-height: 36px; color: var(--muted); font: 400 14px var(--ui); }
 
 /* Home: the model picks, live stats, and the usage and GPU blocks. */
@@ -208,7 +204,6 @@ a.vact { display: flex; align-items: center; text-decoration: none; }
 .bgrow { display: flex; align-items: center; gap: 10px; min-width: 0; }
 .bgthumb { flex: none; width: 46px; height: 28px; border-radius: 3px; border: 1px solid var(--line); background: var(--paint) 49% 56% / 240% auto no-repeat; }
 [data-tone=gray] .bgthumb { filter: grayscale(1); }
-.bg-own { background-image: var(--own, none); background-size: cover; background-position: center; }
 .bg-pic { background: var(--surface) center / cover no-repeat; }
 .bg-add { background: var(--surface); display: inline-flex; align-items: center; justify-content: center; color: var(--muted); font: 400 18px/1 var(--ui); }
 .bgacts { display: flex; align-items: center; gap: 10px; flex: none; }
@@ -237,7 +232,7 @@ a.vact { display: flex; align-items: center; text-decoration: none; }
 .bgrow > span { min-width: 0; }
 
 /* Usage: period switch, growth chart, split by model, calendar. */
-.hero b { display: block; font: 600 24px/1.1 var(--ui); letter-spacing: -.02em; font-variant-numeric: tabular-nums; font-size: 28px; }
+.hero b { display: block; font: 600 28px/1.1 var(--ui); letter-spacing: -.02em; font-variant-numeric: tabular-nums; }
 .hero span { display: block; margin-top: 3px; font: 400 12px var(--ui); color: var(--muted); }
 .cal { display: grid; gap: 2px; }
 .cal.days { grid-auto-flow: column; grid-template-rows: repeat(7, 1fr); grid-template-columns: repeat(var(--cols), 1fr); }
@@ -298,7 +293,7 @@ a.vact { display: flex; align-items: center; text-decoration: none; }
 .vfoot button { color: var(--accent); font: 500 12px var(--ui); min-height: 32px; }
 .smenu .vfoot { margin-top: 18px; flex-direction: column; align-items: flex-start; gap: 0; padding: 10px 12px 0; white-space: nowrap; }
 .notes { margin: 0; padding-left: 18px; font: 400 13px/1.7 var(--ui); color: #d6d3cd; }
-.smenu .vfoot button { padding: 0; height: auto; min-height: 28px; color: var(--accent); }
+.smenu .vfoot button { padding: 0; height: auto; min-height: 28px; }
 .vfoot .vname, .smenu .vfoot .vname { color: var(--muted); font-weight: 400; }
 
 /* The painting on the desktop, and behind the top of every panel screen. Dark when off, lit while a model runs, and part
@@ -317,8 +312,8 @@ html:not([data-pic]) #art .color { transition: none; }
 html:not([data-bg=none]) .frame .screen:has(canvas.art) { position: relative; isolation: isolate; }
 html:not([data-bg=none]) .frame .screen canvas.art { visibility: hidden; }
 html:not([data-bg=none]) .frame .screen:has(canvas.art)::before, html:not([data-bg=none]) .frame .screen:has(canvas.art)::after { content: ''; position: absolute; inset: var(--py, 0px) 0 0 0; z-index: -1; pointer-events: none; background-image: none, var(--pimg); background-position: 0 0, var(--ppos); background-size: auto, var(--psz); background-repeat: no-repeat; transition: opacity .25s; -webkit-mask-image: linear-gradient(#000 156px, transparent 281px); mask-image: linear-gradient(#000 156px, transparent 281px); }
-html:not([data-bg=none]) .frame .screen:has(canvas.art)::before { background-image: none, var(--pimg); filter: grayscale(1) brightness(.4) contrast(1.05); }
-html:not([data-bg=none]) .frame .screen:has(canvas.art)::after { filter: grayscale(1) brightness(.84) contrast(1.08); opacity: var(--lit, 0); transition: opacity .25s; -webkit-mask-image: linear-gradient(rgba(0,0,0,.5), #000 78px, #000 125px, rgba(0,0,0,.18) 198px, transparent 250px); mask-image: linear-gradient(rgba(0,0,0,.5), #000 78px, #000 125px, rgba(0,0,0,.18) 198px, transparent 250px); }
+html:not([data-bg=none]) .frame .screen:has(canvas.art)::before { filter: grayscale(1) brightness(.4) contrast(1.05); }
+html:not([data-bg=none]) .frame .screen:has(canvas.art)::after { filter: grayscale(1) brightness(.84) contrast(1.08); opacity: var(--lit, 0); -webkit-mask-image: linear-gradient(rgba(0,0,0,.5), #000 78px, #000 125px, rgba(0,0,0,.18) 198px, transparent 250px); mask-image: linear-gradient(rgba(0,0,0,.5), #000 78px, #000 125px, rgba(0,0,0,.18) 198px, transparent 250px); }
 html[data-tone=color] .frame .screen:has(canvas.art)::before { filter: brightness(.42) contrast(1.05); }
 html[data-tone=color] .frame .screen:has(canvas.art)::after { filter: brightness(.9) contrast(1.04); }
 html:not([data-pic]) .frame .screen:has(canvas.art)::before, html:not([data-pic]) .frame .screen:has(canvas.art)::after { opacity: 0; transition: none; }
@@ -396,7 +391,7 @@ html.wide #view { visibility: hidden; }
 .pg .head { font: 600 24px/1.2 var(--ui); letter-spacing: -.02em; }
 .pg .btn { width: auto; align-self: flex-start; padding: 0 24px; }
 .pg canvas.art { margin: 0 auto; }
-.pg .box[style] { flex: none !important; min-height: 240px; }
+.pg .box[style*="flex:1"] { flex: none !important; min-height: 240px; } /* Engine output, which fills the panel's height: on a page it gets a height of its own */
 .pg .cal.months button { height: 76px; }
 .pg .tabs { width: 300px; max-width: 100%; }
 .pfield { margin-top: 20px; display: flex; flex-direction: column; gap: 6px; }

@@ -303,6 +303,7 @@ export async function start() {
   for (const part of [engine, agents, update, machines]) part.onChange(soon);
   machines.follow();
   recipes.refresh();
+  update.waitFor(() => engine.all().some((r) => r.busy));
   setTimeout(update.check, 15000); // as T3 Code does: once it has settled, then every four hours
   await share();
   await engine.tick();

@@ -276,7 +276,7 @@ Reporting is **off by default** and lives only under **Settings → Usage report
 An opted-in app sends one report about once a day, with jitter, to `https://usage.sybilsolutions.ai/v1/local-ai-app/report`:
 
 ```json
-{"schema": 1, "report": "fresh one-time 32 hex id", "version": "0.7.15", "os": "linux", "running": 1,
+{"schema": 1, "report": "fresh one-time 32 hex id", "version": "0.7.16", "os": "linux", "running": 1,
  "launched": true, "actions": {"started": 1, "failed": 0, "opened": 1, "downloaded": 0}}
 ```
 

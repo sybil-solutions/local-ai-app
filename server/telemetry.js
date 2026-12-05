@@ -18,7 +18,7 @@ const ID = /^[0-9a-f]{32}$/;
 const SYSTEMS = new Set(['darwin', 'linux', 'win32']);
 const MAX = 1000000;
 const zeros = () => Object.fromEntries(ACTIONS.map((k) => [k, 0]));
-const fresh = () => ({ pending: null, spill: zeros(), launched: false, nextAt: 0, lastAccepted: null, lastError: null });
+const fresh = () => ({ pending: null, spill: zeros(), launched: false, nextAt: 0, fails: 0, lastAccepted: null, lastError: null });
 const count = (v) => (Number.isSafeInteger(v) && v >= 0 ? Math.min(MAX, v) : 0);
 const counters = (raw) => Object.fromEntries(ACTIONS.map((k) => [k, count(raw?.[k])]));
 const sum = (row) => ACTIONS.reduce((n, k) => n + row[k], 0);
@@ -31,6 +31,7 @@ function clean(raw) {
   const out = fresh(), p = raw?.pending;
   out.launched = raw?.launched === true;
   out.nextAt = Number.isSafeInteger(raw?.nextAt) && raw.nextAt > 0 ? raw.nextAt : 0;
+  out.fails = Math.min(20, count(raw?.fails));
   out.lastAccepted = typeof raw?.lastAccepted === 'string' && /^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{3}Z$/.test(raw.lastAccepted) ? raw.lastAccepted : null;
   out.lastError = typeof raw?.lastError === 'string' ? raw.lastError.slice(0, 80) : null;
   out.spill = counters(raw?.spill);
@@ -58,12 +59,12 @@ function schedule(at) {
   clearTimeout(timer);
   timer = null;
   if (!enabled()) return;
-  state.nextAt = at || Date.now() + initialDelay();
-  timer = setTimeout(() => { reportNow().catch(() => {}); }, Math.max(0, state.nextAt - Date.now()));
+  timer = setTimeout(() => { reportNow().catch(() => {}); }, Math.max(0, at - Date.now()));
   timer.unref();
 }
 
 export function configure(on) {
+  if ((config.usageReporting === true) === (on === true)) return view(); // said again, not changed: the batch and its time stay
   config.usageReporting = on === true;
   saveConfig();
   clearTimeout(timer); timer = null;
@@ -118,6 +119,7 @@ export function reportNow() {
       if (sum(spill)) state.pending = nextPending(spill);
       state.lastAccepted = new Date().toISOString();
       state.lastError = null;
+      state.fails = 0;
       state.nextAt = Date.now() + 22 * 3600e3 + random(4 * 3600e3);
       save();
       schedule(state.nextAt);
@@ -125,7 +127,10 @@ export function reportNow() {
     } catch {
       if (enabled() && state.pending?.id === batch.id) {
         state.lastError = 'Report not accepted; will retry';
-        state.nextAt = Date.now() + 15 * 60e3 + random(15 * 60e3);
+        // Asked again after a quarter of an hour, then twice as long each time, up to a day: a report the counter
+        // will never take is not sent to it all day long.
+        state.nextAt = Date.now() + Math.min(24 * 3600e3, 15 * 60e3 * 2 ** state.fails) + random(15 * 60e3);
+        state.fails = Math.min(20, state.fails + 1);
         save();
         schedule(state.nextAt);
       }

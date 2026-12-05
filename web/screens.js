@@ -95,7 +95,7 @@ export const SCREENS = {
     const row = (k) => SwitchRow({ key: k, name: BLOCK_NAMES[k][0], sub: BLOCK_NAMES[k][1], hidden: !on.includes(k),
       grip: html`<button class="grip"${data({ key: k })} aria-label="Move ${BLOCK_NAMES[k][0]}. Use the arrow keys" title="Drag to reorder">${Grip}</button>`,
       toggle: Toggle({ on: on.includes(k), act: 'toggle', data: { k }, label: `Show ${BLOCK_NAMES[k][0]}` }) });
-    return html`${CloseBar()}${Head('Home screen')}${Note('Switch on what Home shows. Drag to change the order.')}${Scroll(order.map(row), { sort: true })}`;
+    return html`${CloseBar()}${Head('Home screen')}${Note('Switch on what Home shows. Drag to change the order.')}${Scroll(order.map(row))}`;
   },
   background: () => {
     const { bg, tone } = document.documentElement.dataset, pics = s.snap.pictures || [], activeId = s.snap.pictureId || (s.snap.picture ? 'legacy' : null);

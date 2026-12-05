@@ -1,6 +1,7 @@
 // Runs that are Docker containers: starting one from a recipe, listing what Docker has, taking in what is already
 // running after a restart, stopping and removing. Docker is the record: a run is a container labelled local-ai=1.
 import { existsSync, mkdirSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { networkInterfaces } from 'node:os';
 import { basename, dirname, join } from 'node:path';
 import { dockerArgs } from './docker.js';
 import { docker } from './dockercmd.js';
@@ -34,7 +35,9 @@ export async function launchContainer(r, recipe, signal) {
     }
     const name = `local-ai-${r.id}`, L = recipe.launch;
     update(r, { phase: 'starting', detail: 'Loading model', container: name, since: Date.now() });
-    r.reachable = !!share.ip || !/^127\./.test(HOST); // whether the port is published where another machine can call it
+    // The tailnet address is published only while this machine has it: Docker refuses to bind one that is gone (Tailscale stopped).
+    const tailnet = share.ip && Object.values(networkInterfaces()).flat().some((a) => a?.address === share.ip) ? [share.ip] : [];
+    r.reachable = !!tailnet.length || !/^127\./.test(HOST); // whether the port is published where another machine can call it
     const configFile = L.config ? at('runs', String(r.id), basename(L.config.at)) : null;
     if (configFile) { mkdirSync(dirname(configFile), { recursive: true }); writeFileSync(configFile, L.config.text); }
     // Intel and AMD cards: the container gets each card's render node, and links to those nodes only (see docker.js).
@@ -46,7 +49,7 @@ export async function launchContainer(r, recipe, signal) {
       mkdirSync(devices.links, { recursive: true });
       for (const g of cards) symlinkSync(`../${basename(g.node)}`, join(devices.links, g.link));
     }
-    const started = await docker(dockerArgs({ run: r, launch: L, name, bind: [HOST, ...(share.ip ? [share.ip] : [])], mounts: weights.mounts(L), configFile, trusted: isLocal(r.recipe), devices, cpu: reach === 'cpu' }), { timeout: 120000, signal });
+    const started = await docker(dockerArgs({ run: r, launch: L, name, bind: [HOST, ...tailnet], mounts: weights.mounts(L), configFile, trusted: isLocal(r.recipe), devices, cpu: reach === 'cpu' }), { timeout: 120000, signal });
     if (started.code) {
       await docker(['rm', '-f', name]);
       r.container = null;

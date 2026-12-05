@@ -125,7 +125,7 @@ export function resolve() {
   const d = D(), r = run();
   if (r) {
     const late = r.phase === 'starting' && r.expected && (Date.now() - r.since) / 1000 > r.expected * 1.5;
-    return { weights: 'dl', ready: s.opened === r.id ? 'opened' : 'awake', unresponsive: 'noreply', stopping: 'sleeping', failed: 'failed' }[r.phase] || (late ? 'slow' : 'waking');
+    return { weights: 'dl', ready: s.opened === `${r.id}:${r.since}` ? 'opened' : 'awake', unresponsive: 'noreply', stopping: 'sleeping', failed: 'failed' }[r.phase] || (late ? 'slow' : 'waking');
   }
   if (!d.docker.ok && d.gpus.length && d.needsDocker !== false) return /not installed/.test(d.docker.error) ? 'needsdocker' : /permission denied/.test(d.docker.error) ? 'dockerdenied' : 'dockeroff';
   if (!d.gpus.length) return 'nogpu';

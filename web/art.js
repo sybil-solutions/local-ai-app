@@ -91,7 +91,7 @@ async function readPic(id, at) {
     try { img = await loadImg(url); } catch { URL.revokeObjectURL(url); return null; }
     const old = thumbs.get(id);
     if (old) URL.revokeObjectURL(old.url);
-    const entry = { id, at, url, x: img.width / 2, y: img.height / 2, w: img.width, h: img.height };
+    const entry = { at, url, x: img.width / 2, y: img.height / 2, w: img.width, h: img.height };
     thumbs.set(id, entry);
     return entry;
   } catch { return null; }
@@ -102,14 +102,14 @@ export async function loadOwn() {
   const pics = s.snap?.pictures || [], activeId = s.snap?.pictureId || (s.snap?.picture ? 'legacy' : null);
   const keep = new Set(pics.map((p) => p.id));
   for (const [id, entry] of thumbs) if (!keep.has(id) && id !== activeId) { URL.revokeObjectURL(entry.url); thumbs.delete(id); }
-  if (!activeId) { if (own) { own = null; root.style.removeProperty('--own'); applyBg(); } return; }
+  if (!activeId) { if (own) { own = null; applyBg(); } return; }
   const activeAt = s.snap.picture, hit = thumbs.get(activeId);
   if (hit?.at === activeAt) {
-    if (own?.url !== hit.url) { own = hit; root.style.setProperty('--own', `url("${hit.url}")`); applyBg(); redraw(); }
+    if (own?.url !== hit.url) { own = hit; applyBg(); redraw(); }
   } else {
     const got = await fetchPic(activeId, activeAt);
     if ((s.snap?.pictureId || 'legacy') !== activeId || s.snap.picture !== activeAt) { /* another picture was chosen meanwhile */ }
-    else if (got) { own = got; lost = null; root.style.setProperty('--own', `url("${got.url}")`); applyBg(); redraw(); }
+    else if (got) { own = got; lost = null; applyBg(); redraw(); }
     else if (!own) { lost = `${activeId}:${activeAt}`; applyBg(); redraw(); } // it could not be read: the sky stands in until it can
   }
   if (s.nav === 'background') {
@@ -215,6 +215,7 @@ export async function saveCrop(all = false) {
   if (c.img) {
     const data = framed(c);
     await send('settings', 'POST', c.replaceId ? { picture: data, replaceId: c.replaceId } : { picture: data, name: c.name });
+    if (s.crop !== c) return 'done'; // Crop was closed while it was being saved
     clearItem(c.queue[c.index]);
     c.img = null;
     c.index++;

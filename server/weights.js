@@ -190,12 +190,15 @@ async function fetchAll(w, dest, signal, report) {
   const needed = files.filter((f) => !existsSync(join(dest, f.path))).reduce((n, f) => n + f.size - have(join(dest, `${f.path}.part`)), 0);
   if (space.bavail * space.bsize < needed) throw new Error(`Needs ${Math.ceil(needed / 1e9)} GB free in ${dest}`);
   const seen = new Map(), pending = [...files];
+  let told = 0;
   await together(signal, Array.from({ length: 4 }, () => async (either) => {
     for (let f = pending.shift(); f; f = pending.shift()) {
       seen.set(f.path, 0);
       const onBytes = (n) => {
         seen.set(f.path, n === 0 ? 0 : seen.get(f.path) + n);
         const done = [...seen.values()].reduce((a, b) => a + b, 0);
+        if (Date.now() - told < 250 && done < total) return; // a chunk arrives far more often than the page needs telling
+        told = Date.now();
         report({ detail: `${size(done, total)} of ${size(total, total)}`, progress: total ? Math.min(1, done / total) : 1 });
       };
       await fetchFile(w.repo, w.revision, f, dest, onBytes, either);

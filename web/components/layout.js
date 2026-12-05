@@ -21,22 +21,22 @@ export const BareBar = html`<div class="top">${Wordmark}</div>`;
 export const Notice = () => s.note && html`<button class="notice" data-act="dismiss" title="Dismiss">${s.note}</button>`;
 
 export const Head = (text, style) => html`<div class="head"${attrs({ style })}>${text}</div>`;
-export const Label = (text, { group, extra } = {}) => html`<div class="label${group ? ' group' : ''}"${attrs(extra || {})}>${text}</div>`;
+export const Label = (text, { group } = {}) => html`<div class="label${group ? ' group' : ''}">${text}</div>`;
 // A line of explanation, set left.
 export const Note = (text) => html`<div class="line" style="text-align:left">${text}</div>`;
 export const Line = (text) => html`<div class="line">${text}</div>`;
 export const Spacer = html`<div class="sp"></div>`;
-// The part of a screen that scrolls. `home` lays Home's blocks out; `sort` marks a list whose rows can be dragged.
-export const Scroll = (children, { home, sort, style } = {}) => html`<div class="scroll${home ? ' home' : ''}"${attrs({ 'data-sort': sort, style })}>${children}</div>`;
+// The part of a screen that scrolls. `home` lays Home's blocks out.
+export const Scroll = (children, { home, style } = {}) => html`<div class="scroll${home ? ' home' : ''}"${attrs({ style })}>${children}</div>`;
 // Text in a frame. `mono` for commands and output; `pre` keeps its line breaks; `clip` scrolls it past a few lines.
 export const Box = (text, { mono, pre, clip, style } = {}) => html`<div class="box${mono ? ' mono' : ''}${pre ? ' pre' : ''}${clip ? ' clip' : ''}"${attrs({ style })}>${text}</div>`;
 
 // A row that opens a screen.
 export const NavRow = (name, go) => html`<button class="item"${data({ go })}>${name}<small>${Icon('right', 14)}</small></button>`;
-// A row with a name, a line under it and something on the right. With `act` or `go` the whole row is a button.
-export const Row = ({ name, sub, right, act, go, data: values, disabled, quiet, before }) => {
+// A row with a name, a line under it and something on the right. With `act` the whole row is a button.
+export const Row = ({ name, sub, right, act, data: values, quiet, before }) => {
   const body = html`${before ? html`<span class="bgrow">${before}<span><b>${name}</b><small>${sub}</small></span></span>` : html`<span><b>${name}</b><small>${sub}</small></span>`}<small>${right}</small>`;
-  return act || go ? html`<button class="item"${data({ act, go, ...values })}${attrs({ disabled })}>${body}</button>` : html`<div class="item${quiet ? ' busy' : ''}">${body}</div>`;
+  return act ? html`<button class="item"${data({ act, ...values })}>${body}</button>` : html`<div class="item${quiet ? ' busy' : ''}">${body}</div>`;
 };
 // A row with a switch on the right. `grip` adds the handle a row is dragged by.
 export const SwitchRow = ({ name, sub, toggle, grip, hidden, key }) => html`<div class="hrow${grip ? '' : ' plain'}${hidden ? ' hidden' : ''}"${data({ key })}>${grip}<span class="hname"><b>${name}</b><small>${sub}</small></span>${toggle}</div>`;
@@ -44,7 +44,7 @@ export const SwitchRow = ({ name, sub, toggle, grip, hidden, key }) => html`<div
 export const KeyValue = (rows, { small } = {}) => html`<div class="kv${small ? ' small' : ''}">${rows.map(([k, v]) => html`<span class="label">${k}</span><b>${v}</b>`)}</div>`;
 export const ProgressBar = (fraction) => html`<div class="bar"><i style="width:${(Math.max(0, Math.min(1, fraction)) * 100).toFixed(1)}%"></i></div>`;
 // Where an update of the app has got to, in a few words: null when there is none to show. `short` for the panel.
-export function updateWord(short) {
+function updateWord(short) {
   const v = s.snap?.app;
   if (!v?.latest) return null;
   if (v.phase === 'downloading') return `${short ? '' : 'Downloading '}${Math.round((v.progress || 0) * 100)}%`;

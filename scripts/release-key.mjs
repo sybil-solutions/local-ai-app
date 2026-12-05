@@ -9,7 +9,7 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { dirname, join } from 'node:path';
 
-export const KEY_FILE = process.env.LOCAL_AI_SIGNING_KEY || join(homedir(), '.config', 'local-ai', 'release-signing.pem');
+const KEY_FILE = process.env.LOCAL_AI_SIGNING_KEY || join(homedir(), '.config', 'local-ai', 'release-signing.pem');
 
 if (!existsSync(KEY_FILE)) {
   const { privateKey } = generateKeyPairSync('ed25519');
