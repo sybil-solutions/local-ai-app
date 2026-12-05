@@ -153,9 +153,14 @@ try {
   const mine = (await state(PORT, 'here')).runs.find((r) => r.recipe === 'e2e/fast');
   check('the model starts and Home shows it running', mine?.phase === 'ready' && /Swift One/.test(await text('.cin .nname')));
   check('the top bar shows it live', /tok\/s/.test(await text('.nlive')));
-  // The top bar's three parts keep to their own room, however long the running model's name is.
-  const crowded = await page(`(() => { const box = (e) => e.getBoundingClientRect(), parts = [...document.querySelectorAll('.nav > *')].filter((e) => e.getClientRects().length).map(box); return parts.filter((a, i) => parts.some((b, j) => j > i && Math.min(a.right, b.right) - Math.max(a.left, b.left) > 1)).length; })()`);
-  check('nothing in the top bar runs into anything else', crowded === 0, `${crowded} parts overlap`);
+  // The top bar's parts keep to their own room, however long the running model's name is and however narrow the window.
+  const crowded = () => page(`(() => { const box = (e) => e.getBoundingClientRect(), on = (q) => [...document.querySelectorAll(q)].filter((e) => e.getClientRects().length), over = (list) => list.map(box).filter((a, i, all) => all.some((b, j) => j > i && Math.min(a.right, b.right) - Math.max(a.left, b.left) > 1)).length; const pill = on('.nlive')[0]; return over(on('.nav > *')) + over(on('.nr > *')) + (pill ? on('.nlive > *').filter((e) => box(e).right > box(pill).right + 1).length : 0); })()`);
+  check('nothing in the top bar runs into anything else', (await crowded()) === 0, `${await crowded()} parts overlap`);
+  await call('Emulation.setDeviceMetricsOverride', { width: 660, height: 700, deviceScaleFactor: 1, mobile: false });
+  await until('the window to narrow', () => page('innerWidth === 660 && !!document.querySelector(".nav")'), 5000).catch(() => {});
+  check('nor in a narrow window', (await crowded()) === 0, `${await crowded()} parts overlap at ${await page('innerWidth')} px`);
+  await call('Emulation.clearDeviceMetricsOverride');
+  await until('the window to widen again', () => page('innerWidth > 660'), 5000).catch(() => {});
   // The picture behind Home is lit while a model runs: all of it at once, with no shape that grows or shrinks over it.
   const light = () => page('(() => { const c = getComputedStyle(document.querySelector("#art .color")); return c.opacity + " " + c.maskImage; })()');
   const lit = await until('the picture to light', async () => (await light()) === '1 none', 5000).then(() => true, () => false);
