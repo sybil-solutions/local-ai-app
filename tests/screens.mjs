@@ -158,7 +158,7 @@ const PAGES = [
   ['advanced', base()],
   ['home-edit', base()], ['home-edit', base({}, { home: { order: ['usage', 'hands', 'models', 'stats', 'gpus'], on: ['usage'] } })],
   ['background', base()], ['background', () => { dataset.bg = 'none'; base({}, { picture: 1 })(); }], ['background', () => { dataset.bg = 'own'; dataset.tone = 'gray'; base({}, { picture: 1, pictureId: 'a1', pictures: [{ id: 'a1', at: 1, name: t('Sunset') }, { id: 'b2', at: 2, name: t('Forest') }], background: 'own' })(); }],
-  ['crop', base()], ['crop', base({ crop: { queue: [{ url: 'blob:1', name: t('One') }, { url: 'blob:2', name: t('Two') }], index: 0, url: 'blob:1', name: t('One'), w: 1600, h: 900, aspect: 'win', zoom: 1.5, x: 0.5, y: 0.5 } })],
+  ['crop', base()], ['crop', base({ crop: { queue: [{ url: 'blob:1', name: t('One') }, { url: 'blob:2', name: t('Two') }], index: 0, url: 'blob:1', name: t('One'), w: 1600, h: 900, zoom: 1.5, x: 0.5, y: 0.5 } })],
   ['agent', base()], ['agent', base({ runOn: 0 })], ['agent', base({ form: { folder: t('/typed/folder') } }, { terminals: [] })],
   ['machines', base()], ['machines', base({ peers: PEERS(), install: t('curl -fsSL http://100.90.0.9:18700/install | bash') })], ['machines', base({ peers: [], dev: 0 })],
   ['addmachine', base({ form: { host: t('http://100.90.0.3:18700'), mkey: t('k') }, link: { name: t('x'), error: t('That key is wrong') } })],

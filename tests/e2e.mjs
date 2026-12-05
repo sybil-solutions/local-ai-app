@@ -205,6 +205,27 @@ try {
   await until('the background to change', async () => (await state(PORT, 'here')).background === 'fresco');
   check('the background changes', (await page('document.documentElement.dataset.bg')) === 'fresco');
   await press('[data-act=bg][data-bg=clouds]');
+  // A picture of your own, framed in Crop. The page draws itself again in the middle of the drag (a setting changes
+  // on the server); the drag must go on, and what is saved must be the picture, not a black one.
+  await page(`(async () => { const c = Object.assign(document.createElement('canvas'), { width: 1600, height: 600 }), g = c.getContext('2d'); g.fillStyle = '#b4321e'; g.fillRect(0, 0, 1600, 600);
+    const list = new DataTransfer(); list.items.add(new File([await new Promise((done) => c.toBlob(done, 'image/png'))], 'red.png', { type: 'image/png' }));
+    const picker = document.querySelector('#picker'); picker.files = list.files; picker.dispatchEvent(new Event('change')); })()`);
+  await until('the crop screen', () => page('!!document.querySelector("[data-crop] img")'));
+  const [cx, cy] = await page('(() => { const r = document.querySelector("[data-crop]").getBoundingClientRect(); return [r.x + r.width / 2, r.y + r.height / 2]; })()');
+  const mouse = (type, x, y, buttons = 1) => call('Input.dispatchMouseEvent', { type, x, y, button: 'left', buttons, clickCount: 1 });
+  await mouse('mousePressed', cx, cy);
+  await mouse('mouseMoved', cx - 30, cy - 10);
+  await api(PORT, 'here', '/api/settings', { method: 'POST', body: { tone: 'gray' } });
+  await sleep(900);
+  for (let i = 1; i <= 4; i++) await mouse('mouseMoved', cx - 30, cy - 10 - i * 5);
+  await mouse('mouseReleased', cx - 30, cy - 30, 0);
+  await press('[data-act=cropsave]');
+  await until('the picture to be saved', async () => (await state(PORT, 'here')).pictures?.length === 1);
+  const red = await until('the saved picture to be shown', () => page(`(async () => { const url = /url\\("(.+?)"\\)/.exec(document.querySelector('.bgthumb.bg-pic')?.style.backgroundImage || '')?.[1]; if (!url) return null;
+    const img = new Image(); img.src = url; await img.decode();
+    const c = Object.assign(document.createElement('canvas'), { width: 8, height: 8 }), g = c.getContext('2d'); g.drawImage(img, 0, 0, 8, 8); return g.getImageData(4, 4, 1, 1).data[0] || null; })()`)).catch(() => 0);
+  check('a picture dragged in Crop while the page draws again is saved as framed, not black', red > 120, `red ${red}`);
+  await api(PORT, 'here', '/api/settings', { method: 'POST', body: { background: 'clouds', tone: 'color' } });
   await press('[data-nav=endpoints]');
   const address = await shows('the model\'s address', '#page .addr', /127\.0\.0\.1/, 15000);
   check('API endpoints shows the model\'s address and hides the key', address.includes(`http://127.0.0.1:${mine.id}/v1`) && !(await text('#page')).includes(keyOf('here')));

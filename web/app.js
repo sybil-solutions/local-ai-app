@@ -40,7 +40,7 @@ document.addEventListener('click', async (e) => {
 // Typing. A field keeps what is typed under its data-f name; Edit's slider and arguments go to the draft.
 document.addEventListener('input', (e) => {
   const f = e.target.dataset.f;
-  if (f === 'cropzoom' && s.crop) { s.crop.zoom = +e.target.value; const img = $('[data-crop] img'); if (img) img.style.cssText = cropImgStyle(); }
+  if (f === 'cropzoom' && s.crop) { s.crop.zoom = +e.target.value; placeCrop(); }
   else if (f === 'ctx') { s.draft.ctx = CTX[+e.target.value]; s.draft.touched.add('ctx'); $('[data-ctxlabel]', e.target.parentElement).textContent = `Context ${ctxOf(s.draft.ctx)}`; } else if (f === 'args') s.draft.args = e.target.value; else if (f) s.form[f] = e.target.value;
 });
 // A field with data-save is saved when you leave it or choose from it.
@@ -62,10 +62,17 @@ document.addEventListener('pointermove', (e) => {
 });
 // Home screen order: drag a row by its handle, or focus the handle and use the arrow keys. Also pan/zoom in Crop.
 let dragging = null, panning = null;
+// Crop's picture, put where s.crop says. The frame is looked up each time: the screen may have been drawn again since.
+function placeCrop() {
+  const img = $('[data-crop] img'), slider = $('[data-f=cropzoom]');
+  if (img) img.style.cssText = cropImgStyle();
+  if (slider && slider !== document.activeElement) slider.value = s.crop.zoom.toFixed(2);
+}
 const saveOrder = (list) => saveHome({ order: [...list.querySelectorAll('.hrow')].map((r) => r.dataset.key), on: homeCfg().on }).then(() => render(true));
 document.addEventListener('pointerdown', (e) => {
-  const box = e.target.closest('[data-crop]');
-  if (box && s.crop) { e.preventDefault(); panning = { box, x: e.clientX, y: e.clientY }; box.setPointerCapture?.(e.pointerId); return; }
+  const stage = e.target.closest('.crop-stage');
+  // While the picture is held the screen is not drawn again (s.panning), so the drag keeps the element it began on.
+  if (stage && s.crop) { e.preventDefault(); panning = { x: e.clientX, y: e.clientY }; s.panning = true; stage.setPointerCapture?.(e.pointerId); return; }
   const handle = e.target.closest('.grip');
   if (!handle) return;
   e.preventDefault();
@@ -74,12 +81,12 @@ document.addEventListener('pointerdown', (e) => {
 });
 document.addEventListener('pointermove', (e) => {
   if (panning && s.crop) {
-    const r = panning.box.getBoundingClientRect(), { cropW, cropH } = cropBox();
+    const r = $('[data-crop]')?.getBoundingClientRect(), { cropW, cropH } = cropBox();
+    if (!r?.width || !r.height) return; // a frame that is not on screen has no size to measure the drag by
     s.crop.x -= ((e.clientX - panning.x) / r.width) * (cropW / s.crop.w);
     s.crop.y -= ((e.clientY - panning.y) / r.height) * (cropH / s.crop.h);
     panning.x = e.clientX; panning.y = e.clientY;
-    const img = $('img', panning.box);
-    if (img) img.style.cssText = cropImgStyle();
+    placeCrop();
     return;
   }
   if (!dragging) return;
@@ -87,7 +94,7 @@ document.addEventListener('pointermove', (e) => {
   if (over) { const box = over.getBoundingClientRect(); dragging.parentElement.insertBefore(dragging, e.clientY < box.top + box.height / 2 ? over : over.nextSibling); }
 });
 for (const type of ['pointerup', 'pointercancel']) document.addEventListener(type, () => {
-  panning = null;
+  if (panning) { panning = null; s.panning = false; render(); } // what was held back while the picture was held is drawn now
   if (!dragging) return;
   const list = dragging.parentElement;
   dragging.classList.remove('dragging');
@@ -95,13 +102,10 @@ for (const type of ['pointerup', 'pointercancel']) document.addEventListener(typ
   saveOrder(list).catch(say);
 });
 document.addEventListener('wheel', (e) => {
-  const box = e.target.closest('[data-crop]');
-  if (!box || !s.crop) return;
+  if (!e.target.closest('.crop-stage') || !s.crop) return;
   e.preventDefault();
-  s.crop.zoom = Math.max(1, Math.min(4, s.crop.zoom * (1 - Math.sign(e.deltaY) * 0.1)));
-  const img = $('img', box), slider = $('[data-f=cropzoom]');
-  if (img) img.style.cssText = cropImgStyle();
-  if (slider) slider.value = s.crop.zoom.toFixed(2);
+  s.crop.zoom *= Math.exp(-Math.max(-120, Math.min(120, e.deltaY)) * 0.002); // a wheel's notch or a pinch, each by its own size
+  placeCrop();
 }, { passive: false });
 addEventListener('keydown', (e) => {
   const handle = e.target.closest?.('.grip');

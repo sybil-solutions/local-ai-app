@@ -85,7 +85,7 @@ const FLAGS = { ctx: ['--max-model-len', '--context-length', '--ctx-size', '-c']
 
 // Actions that only change what the page shows, or save a switch. They never wait for one another, so two switches
 // pressed quickly both count. Every other action is one at a time: a second press while it runs is ignored.
-export const LIGHT = new Set(['pick', 'expand', 'model', 'toggle', 'tone', 'span', 'period', 'draft', 'dismiss', 'appauto', 'copy', 'cropaspect']);
+export const LIGHT = new Set(['pick', 'expand', 'model', 'toggle', 'tone', 'span', 'period', 'draft', 'dismiss', 'appauto', 'copy']);
 // Each gets the button's data-* values and the button. Returning 'keep' leaves the screen as it is (no redraw), and
 // 'stay' says the action opened a screen itself, so the button's own data-go is not followed.
 export const ACTS = {
@@ -168,7 +168,6 @@ export const ACTS = {
   usepic: (d) => usePic(d.id),
   croppic: async (d) => { await editPic(d.id); return 'stay'; },
   delpic: (d) => delPic(d.id),
-  cropaspect: (d) => { if (s.crop) Object.assign(s.crop, { aspect: d.v, zoom: 1, x: 0.5, y: 0.5 }); },
   cropsave: async () => { if (await saveCrop(false) === 'done') go(s.trail.length ? 'back' : 'background'); return 'stay'; },
   cropsaveall: async () => { await saveCrop(true); go(s.trail.length ? 'back' : 'background'); return 'stay'; },
   cropcancel: () => { closeCrop(); go(s.trail.length ? 'back' : 'background'); return 'stay'; },

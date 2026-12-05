@@ -58,6 +58,7 @@ document.addEventListener('visibilitychange', () => { if (!document.hidden && un
 export function render(force) {
   unseen = !!document.hidden;
   if (unseen) return;
+  if (s.panning && !force) return; // a picture is being dragged in Crop: the screen is drawn again when it is let go
   try { paint(force); } catch (e) {
     if (!s.nav && s.dev === -1) throw e;
     if (!s.nav) { s.note = `${s.snap?.devices[s.dev]?.name || 'That machine'} sent something Local AI can’t show`; s.dev = -1; }

@@ -1,8 +1,8 @@
 // Every screen, as a function that returns its markup. The panel shows one at a time; the desktop layout shows the
 // same ones as pages. A screen only arranges components (web/components/): it reads the state and decides what goes where.
-import { cropImgStyle, cropRatio, thumbOf } from './art.js';
+import { CROP_MAX, cropImgStyle, cropMin, cropRatio, thumbOf } from './art.js';
 import { AgentList, AgentsFoot, RunOnSelect } from './components/agents.js';
-import { Button, CopyField, Field, LinkButton, ScreenTabs, Segmented, TextLink, Toggle } from './components/controls.js';
+import { Button, CopyField, Field, LinkButton, ScreenTabs, TextLink, Toggle } from './components/controls.js';
 import { HomeBlocks, OpenButtons, StartButton, Status, StopButton } from './components/home.js';
 import { Grip } from './components/icons.js';
 import { BareBar, Box, CloseBar, Head, HomeBar, KeyValue, Label, Line, NavRow, Note, ProgressBar, Row, Scroll, Spacer, SwitchRow, VersionFoot } from './components/layout.js';
@@ -112,8 +112,8 @@ export const SCREENS = {
     const c = s.crop;
     if (!c) return html`${CloseBar()}${Note('No picture selected')}`;
     const more = c.queue.length - c.index - 1, title = c.queue.length > 1 ? `Crop picture (${c.index + 1} of ${c.queue.length})` : 'Crop picture';
-    const aspects = [['win', 'Window'], ['16:9', '16:9'], ['4:3', '4:3'], ['orig', 'Original']];
-    return html`${CloseBar()}${Head(title)}${Note('Drag to position, scroll or slide to zoom.')}${Segmented({ choices: aspects, on: c.aspect, act: 'cropaspect', kind: 'useg' })}<div class="crop-wrap"><div class="crop-box" data-crop style="--ar:${cropRatio(c).toFixed(4)}"><img src="${c.url}" style="${cropImgStyle(c)}" draggable="false" alt=""></div></div><div class="crop-zoom"><span class="label">Zoom</span><input type="range" min="1" max="4" step="0.02" value="${c.zoom.toFixed(2)}" data-f="cropzoom" aria-label="Zoom"></div><div class="crop-acts">${Button({ label: more > 0 ? 'Save & next' : 'Save', act: 'cropsave', kind: 'go' })}${more > 0 && Button({ label: `Save all (${more + 1})`, act: 'cropsaveall' })}${Button({ label: 'Cancel', act: 'cropcancel' })}</div>`;
+    // The frame has the window's shape, and Home's fade lies over it, so what is seen here is what Home shows.
+    return html`${CloseBar()}${Head(title)}${Note('Drag the picture and slide to zoom. Home shows what is inside the frame.')}<div class="crop-stage"><div class="crop-box" data-crop style="--ar:${cropRatio().toFixed(4)}"><img src="${c.url}" style="${cropImgStyle(c)}" draggable="false" alt=""><i class="crop-home"></i><i class="crop-frame"></i></div></div><div class="crop-zoom"><span class="label">Zoom</span><input type="range" min="${(Math.floor(cropMin(c) * 100) / 100).toFixed(2)}" max="${CROP_MAX}" step="0.01" value="${c.zoom.toFixed(2)}" data-f="cropzoom" aria-label="Zoom"></div><div class="crop-acts">${Button({ label: more > 0 ? 'Save & next' : 'Save', act: 'cropsave', kind: 'go' })}${more > 0 && Button({ label: `Save all (${more + 1})`, act: 'cropsaveall' })}${Button({ label: 'Cancel', act: 'cropcancel' })}</div>`;
   },
   agent: () => html`${CloseBar()}${Head('Agents')}${Note('Open uses the default. Tap one to make it the default.')}${Scroll(AgentList('agent'))}${AgentsFoot()}`,
   machines: () => {

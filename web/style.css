@@ -208,13 +208,21 @@ a.vact { display: flex; align-items: center; text-decoration: none; }
 .bg-add { background: var(--surface); display: inline-flex; align-items: center; justify-content: center; color: var(--muted); font: 400 18px/1 var(--ui); }
 .bgacts { display: flex; align-items: center; gap: 10px; flex: none; }
 .vact.muted { color: var(--muted); }
-.crop-wrap { display: flex; justify-content: center; margin: 4px 0; --crop-h: 300px; }
-.crop-box { position: relative; width: min(100%, 520px, calc(var(--crop-h) * var(--ar, 1.6))); aspect-ratio: var(--ar, 1.6); overflow: hidden; border-radius: 6px; border: 1px solid var(--line); background: var(--ground); cursor: grab; touch-action: none; user-select: none; }
-.crop-box:active { cursor: grabbing; }
-.crop-box img { position: absolute; max-width: none; pointer-events: none; }
-.crop-zoom { display: flex; align-items: center; gap: 12px; max-width: 520px; }
+/* Crop, as on a social app. The frame (.crop-box) has the window's shape and stays still; the picture moves behind
+   it, and the part outside the frame stays in sight, dimmed. Home's fade lies over the frame, so the frame shows what
+   Home shows. */
+.crop-stage { display: grid; place-items: center; height: var(--crop-h); max-width: 760px; overflow: hidden; border-radius: 6px; background: var(--ground); cursor: grab; touch-action: none; user-select: none; --crop-h: clamp(260px, 48vh, 460px); }
+.crop-stage:active { cursor: grabbing; }
+.crop-box { position: relative; width: min(76%, calc(var(--crop-h) * .72 * var(--ar, 1.6))); aspect-ratio: var(--ar, 1.6); }
+.crop-box img { position: absolute; max-width: none; pointer-events: none; filter: brightness(.9) contrast(1.04); }
+[data-tone=gray] .crop-box img { filter: grayscale(1) brightness(.84) contrast(1.08); }
+.crop-frame, .crop-home { position: absolute; inset: 0; pointer-events: none; }
+.crop-frame { border-radius: 2px; box-shadow: 0 0 0 1px rgba(255,255,255,.9), 0 0 0 2000px rgba(16,16,16,.7); }
+.crop-home { background: linear-gradient(to bottom, rgba(22,22,22,0) 44%, rgba(22,22,22,.86) 69.76%, var(--bg) 87.68%); } /* .cfade, at the frame's size */
+.frame .crop-home { background: linear-gradient(to bottom, rgba(22,22,22,0) 55.5%, var(--bg)); } /* the panel's fade: from 156 of the band's 281 */
+.crop-zoom { display: flex; align-items: center; gap: 12px; max-width: 760px; }
 .crop-acts { display: flex; flex-wrap: wrap; gap: 8px; }
-.frame .crop-wrap { --crop-h: 180px; }
+.frame .crop-stage { --crop-h: 250px; }
 .frame .crop-acts .btn { flex: 1; min-width: 0; }
 .bg-none { background: var(--bg); }
 .bg-clouds { background: url(/clouds.webp) 60% 30% / cover no-repeat; }
