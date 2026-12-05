@@ -1,0 +1,260 @@
+{
+ "title": "Local AI model kinds",
+ "boards": {
+  "Explain-diffusion.html": {
+   "x": 0,
+   "y": 0,
+   "w": 1280,
+   "h": 760,
+   "title": "Two ways to write"
+  },
+  "Models-diffusion.html": {
+   "x": 1360,
+   "y": 0,
+   "w": 1280,
+   "h": 760,
+   "title": "Models: a diffusion model"
+  },
+  "Edit-diffusion.html": {
+   "x": 2720,
+   "y": 0,
+   "w": 1280,
+   "h": 760,
+   "title": "Edit: a diffusion model"
+  },
+  "Home-diffusion.html": {
+   "x": 4080,
+   "y": 0,
+   "w": 1280,
+   "h": 760,
+   "title": "Home: a diffusion model runs"
+  },
+  "Create-images.html": {
+   "x": 0,
+   "y": 1120,
+   "w": 1280,
+   "h": 760,
+   "title": "Create: images, while they are made"
+  },
+  "Create-image-open.html": {
+   "x": 1360,
+   "y": 1120,
+   "w": 1280,
+   "h": 760,
+   "title": "Create: one image, opened"
+  },
+  "Create-video.html": {
+   "x": 0,
+   "y": 2240,
+   "w": 1280,
+   "h": 760,
+   "title": "Create: video, with a queue"
+  },
+  "Create-speech.html": {
+   "x": 0,
+   "y": 3360,
+   "w": 1280,
+   "h": 760,
+   "title": "Create: speech from text"
+  },
+  "Create-voices.html": {
+   "x": 1360,
+   "y": 3360,
+   "w": 1280,
+   "h": 760,
+   "title": "Create: voices, and adding your own"
+  },
+  "Create-transcribe.html": {
+   "x": 0,
+   "y": 4480,
+   "w": 1280,
+   "h": 760,
+   "title": "Create: transcribe a file"
+  },
+  "Create-live.html": {
+   "x": 1360,
+   "y": 4480,
+   "w": 1280,
+   "h": 760,
+   "title": "Create: transcribe live"
+  },
+  "Home-several.html": {
+   "x": 0,
+   "y": 5600,
+   "w": 1280,
+   "h": 760,
+   "title": "Home: several models run"
+  },
+  "Home-by-kind.html": {
+   "x": 1360,
+   "y": 5600,
+   "w": 1280,
+   "h": 760,
+   "title": "Home: what it shows for each kind"
+  },
+  "Models-kinds.html": {
+   "x": 2720,
+   "y": 5600,
+   "w": 1280,
+   "h": 760,
+   "title": "Models: by kind"
+  },
+  "Usage-kinds.html": {
+   "x": 4080,
+   "y": 5600,
+   "w": 1280,
+   "h": 760,
+   "title": "Usage: by kind"
+  },
+  "Settings-endpoints.html": {
+   "x": 5440,
+   "y": 5600,
+   "w": 1280,
+   "h": 760,
+   "title": "Settings: one address for every kind"
+  },
+  "Panel-home.html": {
+   "x": 0,
+   "y": 6720,
+   "w": 360,
+   "h": 640,
+   "title": "Panel: Home, an image model runs"
+  },
+  "Panel-images.html": {
+   "x": 440,
+   "y": 6720,
+   "w": 360,
+   "h": 640,
+   "title": "Panel: images"
+  },
+  "Panel-speech.html": {
+   "x": 880,
+   "y": 6720,
+   "w": 360,
+   "h": 640,
+   "title": "Panel: speech"
+  },
+  "Panel-live.html": {
+   "x": 1320,
+   "y": 6720,
+   "w": 360,
+   "h": 640,
+   "title": "Panel: transcribe live"
+  }
+ },
+ "order": [
+  "Explain-diffusion.html",
+  "Models-diffusion.html",
+  "Edit-diffusion.html",
+  "Home-diffusion.html",
+  "Create-images.html",
+  "Create-image-open.html",
+  "Create-video.html",
+  "Create-speech.html",
+  "Create-voices.html",
+  "Create-transcribe.html",
+  "Create-live.html",
+  "Home-several.html",
+  "Home-by-kind.html",
+  "Models-kinds.html",
+  "Usage-kinds.html",
+  "Settings-endpoints.html",
+  "Panel-home.html",
+  "Panel-images.html",
+  "Panel-speech.html",
+  "Panel-live.html"
+ ],
+ "notes": {
+  "t0": {
+   "x": 0,
+   "y": -240,
+   "text": "Text that is written in blocks: diffusion models",
+   "kind": "title1"
+  },
+  "n0": {
+   "x": -360,
+   "y": 0,
+   "w": 280,
+   "text": "A diffusion text model is served like any other text model: the same address, the same agents. It gets a mark in the list, two settings of its own (block and passes) and one different number on Home (first words).",
+   "fill": "gray"
+  },
+  "t1": {
+   "x": 0,
+   "y": 880,
+   "text": "Images",
+   "kind": "title1"
+  },
+  "n1": {
+   "x": -360,
+   "y": 1120,
+   "w": 280,
+   "text": "A new page, Create, with a tab for each kind. What you ask for is on the left, what was made is on the right and stays on this machine. An image can be sent on to the model that changes images, or to the video model.",
+   "fill": "gray"
+  },
+  "t2": {
+   "x": 0,
+   "y": 2000,
+   "text": "Video",
+   "kind": "title1"
+  },
+  "n2": {
+   "x": -360,
+   "y": 2240,
+   "w": 280,
+   "text": "A clip takes minutes, so it is a queue, not a wait. Clips keep rendering with the window closed. The video model needs the whole GPU: the app says what it will stop.",
+   "fill": "gray"
+  },
+  "t3": {
+   "x": 0,
+   "y": 3120,
+   "text": "Speech",
+   "kind": "title1"
+  },
+  "n3": {
+   "x": -360,
+   "y": 3360,
+   "w": 280,
+   "text": "Sound starts playing while the rest is still being made. A voice of your own needs a model that can copy one, a short clip, and a tick that you may use it.",
+   "fill": "gray"
+  },
+  "t4": {
+   "x": 0,
+   "y": 4240,
+   "text": "Transcribe",
+   "kind": "title1"
+  },
+  "n4": {
+   "x": -360,
+   "y": 4480,
+   "w": 280,
+   "text": "Two ways in: a file, or the microphone. A file gives a text with times and speakers, saved as text or subtitles. Live writes as you speak and can type into the window you are using.",
+   "fill": "gray"
+  },
+  "t5": {
+   "x": 0,
+   "y": 5360,
+   "text": "Across the app",
+   "kind": "title1"
+  },
+  "n5": {
+   "x": -360,
+   "y": 5600,
+   "w": 280,
+   "text": "One text model as today, plus at most one model of each other kind, as long as they fit in memory together. Models, Usage and the API address each learn about kinds; nothing else moves.",
+   "fill": "gray"
+  },
+  "t6": {
+   "x": 0,
+   "y": 6480,
+   "text": "In the bar panel",
+   "kind": "title1"
+  },
+  "n6": {
+   "x": -360,
+   "y": 6720,
+   "w": 280,
+   "text": "The same screens at panel width. Speech and live transcription suit the panel best: they are one box and one button.",
+   "fill": "gray"
+  }
+ }
+}
