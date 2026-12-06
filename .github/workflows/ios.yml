@@ -1,0 +1,88 @@
+# The iPhone app, built on a Mac in GitHub's cloud, so it needs no Mac of your own.
+#
+# A pull request that touches it: the app is archived for iPhones (unsigned) and built for the Simulator.
+# A push to a branch named testflight/<anything>: the same archive is signed for the team and sent to TestFlight,
+# from where it installs on a phone. That needs four repository secrets: ASC_KEY_ID, ASC_ISSUER_ID and ASC_KEY_P8
+# (an App Store Connect API key with the Admin role, which may use the team's cloud-managed distribution
+# certificate) and APPLE_TEAM_ID. See ios/README.md.
+name: iOS
+on:
+  push:
+    branches: ['testflight/**']
+  pull_request:
+    paths: ['ios/**', '.github/workflows/ios.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: ios-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  build:
+    runs-on: macos-26
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: brew install xcodegen
+      - name: llama.cpp and the Xcode project
+        working-directory: ios
+        run: |
+          ./fetch-llama.sh
+          xcodegen
+          xcodebuild -version
+      - name: Build for the Simulator
+        working-directory: ios
+        run: xcodebuild build -project LocalAI.xcodeproj -scheme LocalAI -destination 'generic/platform=iOS Simulator' CODE_SIGNING_ALLOWED=NO -quiet
+      # The build number is the run's number, so every upload has a higher one than the last.
+      - name: Archive for iPhones, unsigned
+        working-directory: ios
+        run: |
+          xcodebuild archive -project LocalAI.xcodeproj -scheme LocalAI -configuration Release \
+            -destination 'generic/platform=iOS' -archivePath "$RUNNER_TEMP/LocalAI.xcarchive" \
+            CODE_SIGNING_ALLOWED=NO CURRENT_PROJECT_VERSION="$GITHUB_RUN_NUMBER" -quiet
+          APP="$RUNNER_TEMP/LocalAI.xcarchive/Products/Applications/Local AI.app"
+          test -d "$APP/Frameworks/llama.framework"
+          /usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' -c 'Print :CFBundleShortVersionString' -c 'Print :CFBundleVersion' "$APP/Info.plist"
+          du -sh "$APP"
+      # From here on: only for a testflight/ branch. The archive is signed with the team's distribution certificate,
+      # which Apple keeps (nothing is stored here but the API key), and uploaded. The build then shows under
+      # TestFlight in App Store Connect after a few minutes.
+      - name: The API key, in a file only this job can read
+        if: startsWith(github.ref, 'refs/heads/testflight/')
+        env:
+          ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
+          ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+          ASC_KEY_P8: ${{ secrets.ASC_KEY_P8 }}
+        run: |
+          [ -n "$ASC_KEY_ID" ] && [ -n "$ASC_ISSUER_ID" ] && [ -n "$APPLE_TEAM_ID" ] && [ -n "$ASC_KEY_P8" ] || { echo "The four secrets this job needs are not all set."; exit 1; }
+          umask 077
+          # The key may have been pasted on one line: put its body back on lines of 64 between the two markers.
+          BODY="$(printf '%s' "$ASC_KEY_P8" | sed -e 's/-----[A-Z ]*-----//g' | tr -d ' \r\n\t')"
+          { echo '-----BEGIN PRIVATE KEY-----'; printf '%s\n' "$BODY" | fold -w 64; echo '-----END PRIVATE KEY-----'; } > "$RUNNER_TEMP/AuthKey.p8"
+      - name: Sign and send to TestFlight
+        if: startsWith(github.ref, 'refs/heads/testflight/')
+        env:
+          ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
+          ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+        run: |
+          cat > "$RUNNER_TEMP/export.plist" <<EOF
+          <?xml version="1.0" encoding="UTF-8"?>
+          <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+          <plist version="1.0"><dict>
+            <key>method</key><string>app-store-connect</string>
+            <key>destination</key><string>upload</string>
+            <key>teamID</key><string>$APPLE_TEAM_ID</string>
+            <key>signingStyle</key><string>automatic</string>
+            <key>manageAppVersionAndBuildNumber</key><false/>
+            <key>uploadSymbols</key><true/>
+          </dict></plist>
+          EOF
+          xcodebuild -exportArchive -archivePath "$RUNNER_TEMP/LocalAI.xcarchive" -exportOptionsPlist "$RUNNER_TEMP/export.plist" \
+            -exportPath "$RUNNER_TEMP/export" -allowProvisioningUpdates \
+            -authenticationKeyPath "$RUNNER_TEMP/AuthKey.p8" -authenticationKeyID "$ASC_KEY_ID" -authenticationKeyIssuerID "$ASC_ISSUER_ID"
+      - if: always()
+        run: rm -f "$RUNNER_TEMP/AuthKey.p8"
