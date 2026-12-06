@@ -271,7 +271,7 @@ What it does not defend: an engine in a container has no key and no such door, s
 
 ## Anonymous usage reporting
 
-Reporting is **off by default** and lives only under **Settings → Usage reporting**. There is no install-time or first-run prompt. Nothing is sent before the user turns it on, and activity from before opt-in is not backfilled. The Settings screen explains the fields and shows an example report beside the toggle.
+Reporting is **off by default**, and its switch is in two places: **Settings → Usage reporting**, and a row on the Usage screen. There is no install-time or first-run prompt. Nothing is sent before the user turns it on, and activity from before opt-in is not backfilled. The Settings screen explains the fields and shows an example report beside the toggle.
 
 An opted-in app sends one report about once a day, with jitter, to `https://usage.sybilsolutions.ai/v1/local-ai-app/report`:
 

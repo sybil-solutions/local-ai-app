@@ -2,8 +2,8 @@
 import { count, fmt, mins } from '../format.js';
 import { html } from '../html.js';
 import { D, here, s } from '../state.js';
-import { Segmented } from './controls.js';
-import { Label, Note } from './layout.js';
+import { Segmented, Toggle } from './controls.js';
+import { Label, Note, SwitchRow } from './layout.js';
 
 const LEVELS = ['#232220', '#45433f', '#6f6c66', '#9c9891', '#c8c4bc', '#f2efe9'];
 const day = (iso) => new Date(`${iso}T00:00:00Z`);
@@ -105,9 +105,17 @@ function AllMachines() {
   return html`${Label('All machines')}<div class="umeta"><span><b>${fmt(sum)}</b> tokens, all time, added up across this computer and ${rows.length - 1} connected machine${rows.length > 2 ? 's' : ''}</span></div><div class="umodels">${rows.map((r) => html`<div class="umodel"><span>${r.name}</span><b>${r.v === null ? '—' : fmt(r.v)}</b><span>${r.v === null ? '' : `${Math.round((r.v / (sum || 1)) * 100)}%`}</span><i><u style="width:${(((r.v || 0) / (sum || 1)) * 100).toFixed(1)}%"></u></i></div>`)}</div>`;
 }
 
+// Usage is the page people open for their own numbers, so the switch that decides whether this install is counted
+// with everyone else's is offered here as well: one row, off until it is turned on, and nothing is asked before that.
+function ReportingOffer() {
+  const r = s.snap?.reporting;
+  if (!r || r.configured || r.blocked) return '';
+  return html`${Label('Across installs', { group: true })}${SwitchRow({ name: 'Share anonymous usage', sub: 'Off · counts only, never a prompt or a model name', toggle: Toggle({ on: false, act: 'usagereport', label: 'Share anonymous usage' }) })}${Note('Settings › Usage reporting lists every field a report carries and every one it leaves out. Each report has a new one-time random id, so one day cannot be tied to another.')}`;
+}
+
 export function UsageBody() {
   if (!s.usage) return Note('Loading');
   const u = period(), total = [...u.by.values()].reduce((n, v) => n + v, 0) || 1;
   const models = [...u.by].sort((x, y) => y[1] - x[1]).map(([name, v]) => html`<div class="umodel"><span>${name}</span><b>${fmt(v)}</b><span>${Math.round((v / total) * 100)}%</span><i><u style="width:${((v / total) * 100).toFixed(1)}%"></u></i></div>`);
-  return html`<div class="ugrid"><section class="usec">${Segmented({ choices: [['run', 'This run'], ['today', 'Today'], ['month', 'Month'], ['all', 'All time']], on: s.span, act: 'span', kind: 'useg' })}<div class="hero"><b>${fmt(u.tokens)}</b><span>tokens served by ${here()} · ${u.sub}</span></div><div class="umeta"><span><b>${fmt(u.wrote)}</b> generated</span><span><b>${count(u.requests)}</b> requests</span></div>${Label('Growth')}${Growth(u.points)}${Label('By model')}<div class="umodels">${models.length ? models : Note('Nothing yet')}</div>${AllMachines()}</section><section class="usec">${Label('Activity')}${Segmented({ choices: [['days', 'Days'], ['weeks', 'Weeks'], ['months', 'Months']], on: s.period, act: 'period', kind: 'tabs' })}${Calendar()}<div class="legend"><span>Less</span>${LEVELS.map((c) => html`<i style="background:${c}"></i>`)}<span>More</span></div></section></div>`;
+  return html`<div class="ugrid"><section class="usec">${Segmented({ choices: [['run', 'This run'], ['today', 'Today'], ['month', 'Month'], ['all', 'All time']], on: s.span, act: 'span', kind: 'useg' })}<div class="hero"><b>${fmt(u.tokens)}</b><span>tokens served by ${here()} · ${u.sub}</span></div><div class="umeta"><span><b>${fmt(u.wrote)}</b> generated</span><span><b>${count(u.requests)}</b> requests</span></div>${Label('Growth')}${Growth(u.points)}${Label('By model')}<div class="umodels">${models.length ? models : Note('Nothing yet')}</div>${AllMachines()}${ReportingOffer()}</section><section class="usec">${Label('Activity')}${Segmented({ choices: [['days', 'Days'], ['weeks', 'Weeks'], ['months', 'Months']], on: s.period, act: 'period', kind: 'tabs' })}${Calendar()}<div class="legend"><span>Less</span>${LEVELS.map((c) => html`<i style="background:${c}"></i>`)}<span>More</span></div></section></div>`;
 }
