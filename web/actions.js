@@ -153,10 +153,29 @@ export const ACTS = {
     ).catch((e) => { s.note = e.message; }).finally(() => { LOAD.machines(); render(true); });
     return null;
   },
-  // A connected machine that was installed from here is updated the same way: this computer sends it the new files.
+  // Updates a connected machine: copies that update themselves (0.7.15+) go through their own API; older ones over SSH.
   peerupdate: (d) => {
-    s.note = `Updating ${d.name}`;
-    send('tailscale/install', 'POST', { ip: d.ip, update: true }).then(() => { s.note = `${d.name} is up to date`; }, (e) => { s.note = e.message; }).finally(() => render(true));
+    const dev = +d.dev;
+    if (s.updating[dev]) return;
+    s.updating[dev] = true;
+    render(true);
+    send(`devices/${dev}/update`, 'POST').then(
+      (res) => {
+        if (res?.upToDate) s.note = `${d.name} is up to date`;
+        else if (res?.phase === 'downloading') s.note = `Downloading update on ${d.name}`;
+        else if (res?.phase === 'installing') s.note = `Updating ${d.name}`;
+        else s.note = `${d.name} is up to date`;
+      },
+      (e) => {
+        const peer = s.snap?.devices?.[dev];
+        if (!peer?.state?.app?.can && e.status === 502 && s.install) {
+          s.link = { name: d.name, error: e.message, manual: true, update: true };
+          s.nav = 'm-install';
+        } else {
+          s.note = e.message;
+        }
+      },
+    ).finally(() => { delete s.updating[dev]; render(true); });
   },
   connect: async (d) => {
     const typed = (s.form.host || '').trim().replace(/\/$/, ''), url = /^https?:\/\//.test(typed) ? typed : `http://${typed}${/:\d+$/.test(typed) ? '' : ':18700'}`;

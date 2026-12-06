@@ -202,6 +202,7 @@ const ROUTES = compile({
   'POST /api/tailscale/install': ({ b }) => (typeof b.ip === 'string' ? machines.install({ ip: b.ip, update: b.update === true }) : fail(400, 'Choose a machine')),
   'POST /api/devices': ({ b }) => machines.add(b),
   'DELETE /api/devices': ({ q }) => machines.remove(q.get('i')),
+  'POST /api/devices/:i/update': ({ p }) => machines.updateDevice(p.i),
   'ANY /api/devices/:i/:rest': async ({ req, res, p, q, b }) => { const out = await machines.forward(+p.i, req.method, `${p.rest}${q.size ? `?${q}` : ''}`, b); res.writeHead(out.status, { 'content-type': out.type }); res.end(out.body); },
   'POST /api/docker/start': engine.startDocker,
   'POST /api/app/check': update.check,

@@ -108,6 +108,63 @@ try {
     const done = await until('the installer to finish', async () => JSON.parse(readFileSync(join(OLD, 'package.json'), 'utf8')).version === '0.0.2', 30000).catch(() => false);
     check('and it installs the new version over this copy, and restarts its service', !!done && readFileSync(asked, 'utf8').includes('systemctl --user restart local-ai.service'), existsSync(join(TMP, 'installer.log')) ? readFileSync(join(TMP, 'installer.log'), 'utf8').slice(-600) : 'no installer log');
   }
+
+  // Updating a connected peer over its own API, with no SSH: both a git peer and a signed Linux peer.
+  const peerLog = [], peerWaiters = [];
+  const notifyPeer = () => { while (peerWaiters.length) peerWaiters.shift()(); };
+  let peerV = 1, peerApp = { version: '0.0.1', kind: 'linux', can: true, started: 1, latest: null, notes: [], phase: 'idle', progress: null, error: null, auto: false };
+  const peer = createServer((req, res) => {
+    const send = (code, body) => { res.writeHead(code, { 'content-type': 'application/json' }); res.end(JSON.stringify(body)); };
+    if (req.headers.authorization !== 'Bearer peer-key') return send(401, { error: 'wrong key' });
+    const snap = () => ({ v: peerV, name: 'fake-peer', runs: [], groups: [], gpus: [], free: [], docker: { ok: true, error: null }, catalog: {}, usage: {}, agents: [], terminals: [], app: peerApp });
+    if (req.url.startsWith('/api/state')) {
+      const want = Number(new URL(req.url, 'http://x').searchParams.get('v'));
+      if (Number.isInteger(want) && want === peerV) {
+        const timer = setTimeout(() => send(200, snap()), 1000);
+        peerWaiters.push(() => { clearTimeout(timer); send(200, snap()); });
+        return;
+      }
+      return send(200, snap());
+    }
+    if (req.method === 'POST' && req.url === '/api/app/check') {
+      peerLog.push('check');
+      peerApp = { ...peerApp, latest: '0.0.2', phase: 'available' };
+      peerV++; notifyPeer();
+      return send(200, peerApp);
+    }
+    if (req.method === 'POST' && req.url === '/api/app/download') {
+      peerLog.push('download');
+      peerApp = { ...peerApp, phase: 'downloading', progress: 0.5 };
+      peerV++; notifyPeer();
+      setTimeout(() => { peerApp = { ...peerApp, phase: 'ready', progress: 1 }; peerV++; notifyPeer(); }, 150);
+      return send(200, peerApp);
+    }
+    if (req.method === 'POST' && req.url === '/api/app/update') {
+      peerLog.push('update');
+      peerApp = { ...peerApp, phase: 'installing' };
+      peerV++; notifyPeer();
+      return send(200, { ok: true });
+    }
+    send(404, { error: 'not found' });
+  });
+  await new Promise((done) => peer.listen(0, '127.0.0.1', done));
+  try {
+    const added = await fetch(`http://127.0.0.1:${PORT}/api/devices`, { method: 'POST', headers: { authorization: `Bearer ${key()}`, 'content-type': 'application/json' }, body: JSON.stringify({ url: `http://127.0.0.1:${peer.address().port}`, key: 'peer-key', name: 'fake-peer' }) });
+    check('a self-updating peer can be added', added.status === 200);
+    await until('the peer to come online', async () => (await api('/api/state')).json.devices?.[0]?.online, 10000);
+    const up = await api('/api/devices/0/update', 'POST');
+    await until('the peer to be told to install once downloaded', async () => peerLog.includes('update'), 10000);
+    check('a connected Linux peer checks, downloads and installs over its own API without SSH', up.status === 200 && peerLog.join(',') === 'check,download,update', `${up.status} ${peerLog.join(',')}`);
+    peerLog.length = 0;
+    peerApp = { version: '0.0.1', kind: 'git', can: true, started: 2, latest: '0.0.2', notes: [], phase: 'available', progress: null, error: null, auto: false };
+    peerV++; notifyPeer();
+    await until('the git peer state to arrive', async () => (await api('/api/state')).json.devices?.[0]?.state?.app?.kind === 'git', 10000);
+    const upGit = await api('/api/devices/0/update', 'POST');
+    check('a connected git peer pulls and restarts directly without SSH', upGit.status === 200 && peerLog.join(',') === 'update', `${upGit.status} ${peerLog.join(',')}`);
+    check('updating a missing device is refused with 404', (await api('/api/devices/9/update', 'POST')).status === 404);
+  } finally {
+    peer.close();
+  }
 } catch (e) {
   check('the update test ran to the end', false, e.message);
 } finally {

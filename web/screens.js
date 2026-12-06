@@ -55,10 +55,10 @@ export const STATE = {
   'm-linked': () => ({ pose: 'touch', p: 1, word: 'Connected', line: s.link.name, btns: html`${Button({ label: 'Use this machine', act: 'uselinked', kind: 'go' })}${Back()}` }),
   'm-fail': () => ({ pose: 'broken', word: 'Can’t reach it', line: s.link.error, btns: html`${Button({ label: 'Try again', go: 'addmachine', kind: 'go' })}${Back()}` }),
   'm-setup': () => ({ pose: 'reach', p: 0.5, word: 'Setting up', line: `Installing Local AI on ${s.link.name}`, extra: Line('This can take a minute'), btns: Back() }),
-  // Reached only when this computer could not install it there itself: why, and the command that does it by hand.
+  // Reached only when this computer could not install or update it there itself: why, and the command that does it by hand.
   'm-install': () => {
-    const byHand = s.link.manual !== false;
-    return { pose: 'apart', word: 'Not set up', line: s.link.error || `Run this on ${s.link.name}, then come back`,
+    const byHand = s.link.manual !== false, up = s.link.update === true;
+    return { pose: 'apart', word: up ? 'Update by hand' : 'Not set up', line: s.link.error || `Run this on ${s.link.name}, then come back`,
       extra: byHand && Box(s.install || 'Install Local AI there first', { mono: true, style: 'margin-top:8px' }),
       btns: html`${byHand && s.install && Button({ label: 'Copy', act: 'copy', kind: 'go', data: { copy: s.install } })}${Back()}` };
   },
@@ -74,11 +74,27 @@ const SettingsTabs = (on) => ScreenTabs([['settings', 'General'], ['advanced', '
 const yes = (apis, k) => (apis ? (apis.includes(k) ? 'Yes' : 'No') : '—');
 const typed = (name, label, placeholder, type) => Field({ name, label, placeholder, type, value: s.form[name] || '' });
 
-// A machine you are connected to. One that can't update itself (it was installed from here) gets its update from here.
+// Where a connected machine's update has got to, or null when nothing is offered.
+function deviceUpdate(d) {
+  const a = d.online && d.state?.app;
+  if (!a) return null;
+  if (s.updating[d.i]) return { busy: true, label: 'Updating…' };
+  if (a.phase === 'checking') return { busy: true, label: 'Checking…' };
+  if (a.phase === 'downloading') return { busy: true, label: `Downloading ${Math.round((a.progress || 0) * 100)}%` };
+  if (a.phase === 'installing') return { busy: true, label: 'Updating…' };
+  if (a.phase === 'ready') return { label: 'Restart' };
+  if (a.phase === 'failed') return { label: 'Try again', error: a.error };
+  if (a.can && a.latest) return { label: 'Update' };
+  if (a.version && newer(s.snap.app.version, a.version)) return { label: 'Update' };
+  return null;
+}
+
+// A machine you are connected to. One that can update itself does so over its own API; older ones get files over SSH.
 function DeviceRow(m) {
   const use = data({ act: 'use', dev: m.i }), body = html`<span><b>${m.name}</b><small>${m.sub}</small></span>`;
-  if (!m.stale) return html`<button class="item"${use}>${body}<small>${m.i === s.dev ? 'In use' : ''}</small></button>`;
-  return html`<div class="item vrow"><button class="vpick"${use}>${body}</button><button class="inst vact"${data({ act: 'peerupdate', ip: m.ip, name: m.name })}>Update</button></div>`;
+  if (!m.update) return html`<button class="item"${use}>${body}<small>${m.i === s.dev ? 'In use' : ''}</small></button>`;
+  if (m.update.busy) return html`<div class="item vrow busy"><button class="vpick"${use}>${body}</button><small>${m.update.label}</small><i class="instbar"></i></div>`;
+  return html`<div class="item vrow"><button class="vpick"${use}>${body}</button><button class="inst vact"${data({ act: 'peerupdate', dev: m.i, ip: m.ip, name: m.name })}${attrs({ title: m.update.error || false })}>${m.update.label}</button></div>`;
 }
 
 export const SCREENS = {
@@ -119,7 +135,7 @@ export const SCREENS = {
   machines: () => {
     const gpus = (d) => (d?.gpus.length ? `${d.gpus.length}× ${(d.groups[0]?.name || 'GPU').replace(/^(NVIDIA|GeForce) /g, '')}` : 'No GPU');
     const mine = [{ i: -1, name: s.snap.name, sub: gpus(s.snap) }, ...s.snap.devices.map((d) => ({ i: d.i, name: d.name, ip: new URL(d.url).hostname, sub: d.online ? gpus(d.state) : d.error || 'Offline',
-      stale: !!(d.online && d.state?.app && !d.state.app.can && newer(s.snap.app.version, d.state.app.version)) }))];
+      update: deviceUpdate(d) }))];
     const os = (p) => p.os.replace(/^[a-z]/, (c) => c.toUpperCase());
     const others = (s.peers || []).filter((p) => !p.linked).map((p) => (p.online
       ? Row({ act: 'peer', data: { ip: p.ip, name: p.name, os: p.os, app: p.app ? 1 : '' }, name: p.name, sub: os(p), right: p.app ? 'Connect' : 'Set up' })

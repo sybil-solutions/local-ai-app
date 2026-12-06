@@ -2,7 +2,7 @@
 import { spawn } from 'node:child_process';
 import { existsSync } from 'node:fs';
 import { join } from 'node:path';
-import { bytesUpTo, config, jsonUpTo, event, fail, PAYLOAD, PORT, run, saveConfig } from './util.js';
+import { bytesUpTo, config, jsonUpTo, event, fail, PAYLOAD, PORT, run, saveConfig, sleep } from './util.js';
 
 const remote = new Map();
 let tail = { at: 0, status: null }, seen = { at: 0, list: [] };
@@ -95,6 +95,7 @@ export async function install({ ip, update = false }) {
   if (!/linux/i.test(peer.os)) fail(409, `Open the Local AI app on ${peer.name}. Installing it from here works on Linux machines`);
   // A copy that updates itself (it was cloned from the repo) is left to do that: writing files into it would break it.
   if ([...remote].some(([url, r]) => new URL(url).hostname === ip && r.state?.app?.can)) fail(409, `${peer.name} updates itself. Use Update there`);
+  const verb = update ? 'update' : 'install';
   let last = '';
   for (const host of [...new Set([peer.name, peer.dns, peer.ip])].filter((h) => SSH_NAME.test(h || ''))) {
     const out = await ship(host, update ? 'update' : 'install');
@@ -102,16 +103,16 @@ export async function install({ ip, update = false }) {
     if (out.code === 4) fail(409, `${peer.name} already runs Local AI, but this computer can’t reach it on your Tailscale (port ${PORT}). Check that nothing there blocks that port`);
     if (!out.code) {
       for (let i = 0; i < 40; i++) {
-        if (await fetch(`http://${peer.ip}:${PORT}/api/health`, { signal: AbortSignal.timeout(1500) }).then((r) => r.ok, () => false)) { seen.at = 0; event('info', 'device.installed', { name: peer.name }); return { ok: true }; }
+        if (await fetch(`http://${peer.ip}:${PORT}/api/health`, { signal: AbortSignal.timeout(1500) }).then((r) => r.ok, () => false)) { seen.at = 0; event('info', 'device.installed', { device: peer.name }); return { ok: true }; }
         await new Promise((done) => setTimeout(done, 500));
       }
-      fail(502, `Local AI was installed on ${peer.name}, but it is not answering on your Tailscale yet. Is Tailscale running there?`);
+      fail(502, `Local AI was ${update ? 'updated' : 'installed'} on ${peer.name}, but it is not answering on your Tailscale yet. Is Tailscale running there?`);
     }
     last = out.out.split('\n').pop().slice(0, 200);
-    if (out.code !== 255) { event('warn', 'device.install', { name: peer.name, error: last }); fail(502, `The install on ${peer.name} stopped: ${last}`); } // it signed in; the installer itself failed
+    if (out.code !== 255) { event('warn', 'device.install', { device: peer.name, error: last }); fail(502, `The ${verb} on ${peer.name} stopped: ${last}`); } // it signed in; the installer itself failed
   }
-  event('warn', 'device.install', { name: peer.name, error: last });
-  return fail(502, `This computer could not sign in to ${peer.name} over SSH, so it can’t install Local AI there for you`);
+  event('warn', 'device.install', { device: peer.name, error: last });
+  return fail(502, `This computer could not sign in to ${peer.name} over SSH, so it can’t ${verb} Local AI there for you`);
 }
 
 // What a connected machine says about itself, held to the shape the rest of the app reads. A snapshot that is not
@@ -229,4 +230,74 @@ export async function forward(i, method, path, body) {
     .catch((e) => fail(502, `${device.name} is unreachable: ${e.cause?.code || e.message}`));
   const sent = await bytesUpTo(reply, 32e6).catch((e) => fail(502, `${device.name}: ${e.message}`));
   return { status: reply.status, type: reply.headers.get('content-type') || 'application/json', body: sent };
+}
+
+const updating = new Map(); // url → true while waiting on a remote Linux download to finish before installing
+async function remoteJson(device, method, path) {
+  const res = await fetch(`${device.url}/api/${path}`, {
+    method,
+    headers: { authorization: `Bearer ${device.key}`, 'content-type': 'application/json' },
+    signal: AbortSignal.timeout(30000),
+  }).catch((e) => fail(502, `${device.name} is unreachable: ${e.cause?.code || e.message}`));
+  const data = await jsonUpTo(res, MAX_SNAPSHOT).catch(() => ({}));
+  if (!res.ok) fail(res.status === 401 ? 401 : 502, data?.error || `${device.name} answered ${res.status}`);
+  return data;
+}
+function finishLinuxUpdate(device, startedBefore) {
+  if (updating.has(device.url)) return;
+  updating.set(device.url, true);
+  (async () => {
+    const deadline = Date.now() + 300000;
+    let sawWork = false;
+    while (Date.now() < deadline && following.has(device.url)) {
+      const cur = remote.get(device.url);
+      const a = cur?.state?.app;
+      if (!cur?.online) return;
+      if (a?.phase === 'downloading') sawWork = true;
+      if (a?.phase === 'ready') {
+        await remoteJson(device, 'POST', 'app/update');
+        event('info', 'device.updated', { device: device.name, kind: 'linux', to: a.latest });
+        return;
+      }
+      if (a?.phase === 'failed' || a?.phase === 'installing' || (startedBefore && a?.started && a.started !== startedBefore) || (sawWork && a?.phase === 'idle')) return;
+      await sleep(500);
+    }
+  })().catch((e) => event('warn', 'device.update', { device: device.name, error: e.message })).finally(() => updating.delete(device.url));
+}
+
+// Updates a connected machine. One that updates itself (0.7.15+: git, signed Linux release, or desktop app) is driven
+// over its own authenticated API, so no SSH is needed. Older Linux copies that cannot update themselves yet fall back
+// to shipping this computer's files over SSH.
+export async function updateDevice(index) {
+  const i = /^\d+$/.test(String(index ?? '')) ? +index : -1;
+  const device = config.devices[i] || fail(404, 'No such device');
+  const r = remote.get(device.url);
+  if (!r?.online || !r.state) fail(502, `${device.name} is offline`);
+  const app = r.state.app;
+  if (!app?.can) return install({ ip: new URL(device.url).hostname, update: true });
+  if (updating.has(device.url) || ['checking', 'downloading', 'installing'].includes(app.phase)) return { ok: true, phase: app.phase || 'downloading' };
+  let v = app;
+  if ((!v.latest || v.phase === 'failed') && v.phase !== 'ready') v = await remoteJson(device, 'POST', 'app/check');
+  if (!v.latest && v.phase !== 'ready') {
+    if (v.error) fail(502, `${device.name}: ${v.error}`);
+    return { ok: true, upToDate: true };
+  }
+  if (v.kind === 'git' || v.phase === 'ready') {
+    const out = await remoteJson(device, 'POST', 'app/update');
+    if (out?.ok === false) fail(502, `${device.name}: update failed`);
+    event('info', 'device.updated', { device: device.name, kind: v.kind, to: v.latest });
+    return { ok: true, phase: 'installing' };
+  }
+  const dl = await remoteJson(device, 'POST', 'app/download');
+  if (dl?.phase === 'failed') fail(502, `${device.name}: ${dl.error || 'Download failed'}`);
+  if (v.kind === 'linux') {
+    if (dl?.phase === 'ready') {
+      const out = await remoteJson(device, 'POST', 'app/update');
+      if (out?.ok === false) fail(502, `${device.name}: update failed`);
+      event('info', 'device.updated', { device: device.name, kind: 'linux', to: v.latest });
+      return { ok: true, phase: 'installing' };
+    }
+    finishLinuxUpdate(device, app.started);
+  }
+  return { ok: true, phase: dl?.phase || 'downloading' };
 }

@@ -90,7 +90,7 @@ const CARD_MD = () => `# ${t('Model Card')}\n\nSome **bold** text, \`code\`, a [
 // Everything the page remembers itself, back to how it starts.
 function reset(extra = {}) {
   Object.assign(s, { snap: null, online: true, needKey: false, version: 0, dev: -1, runOn: -1, nav: null, trail: [], sel: null, expanded: null, modelOpen: null, opened: null, agentsOpen: false, runOnName: null, full: true,
-    note: '', busy: false, command: '', logText: '', period: 'days', span: 'all', usage: null, ends: null, peers: null, install: null, draft: null, link: null, asking: null, look: null, form: {}, cards: {} }, extra);
+    note: '', busy: false, command: '', logText: '', period: 'days', span: 'all', usage: null, ends: null, peers: null, install: null, draft: null, link: null, asking: null, look: null, form: {}, cards: {}, updating: {} }, extra);
 }
 
 // ---- the states -----------------------------------------------------------------------------------------------------
@@ -164,6 +164,8 @@ const PAGES = [
   ['crop', base()], ['crop', base({ crop: { queue: [{ url: 'blob:1', name: t('One') }, { url: 'blob:2', name: t('Two') }], index: 0, url: 'blob:1', name: t('One'), w: 1600, h: 900, zoom: 1.5, x: 0.5, y: 0.5 } })],
   ['agent', base()], ['agent', base({ runOn: 0 })], ['agent', base({ form: { folder: t('/typed/folder') } }, { terminals: [] })],
   ['machines', base()], ['machines', base({ peers: PEERS(), install: t('curl -fsSL http://100.90.0.9:18700/install | bash') })], ['machines', base({ peers: [], dev: 0 })],
+  ...['downloading', 'ready', 'installing', 'failed'].map((phase) => ['machines', () => { const snap = snapshot(); snap.devices[0].state.app = { version: '0.4.0', can: true, latest: '0.5.0', phase, progress: 0.42, error: phase === 'failed' ? t('no network') : null }; reset({ snap }); }]),
+  ['machines', base({ updating: { 0: true } })],
   ['addmachine', base({ form: { host: t('http://100.90.0.3:18700'), mkey: t('k') }, link: { name: t('x'), error: t('That key is wrong') } })],
   ['usage', base()], ['usage', base({}, { reporting: { configured: false, enabled: false, blocked: false } })],
   ['usage', base({}, { reporting: { configured: true, enabled: true, blocked: false } })], ['usage', base({}, { reporting: { configured: true, enabled: false, blocked: true } })],
@@ -189,6 +191,7 @@ const PAGES = [
   ['m-connect', base({ link: { name: t('spark-one'), url: 'http://100.90.0.5:18700' } })], ['m-linked', base({ link: { name: t('spark-one'), url: 'http://100.90.0.5:18700' } })],
   ['m-fail', base({ link: { name: t('spark-one'), error: t('Could not reach it: ECONNREFUSED') } })], ['m-setup', base({ link: { name: t('spark-one') } })],
   ['m-install', base({ link: { name: t('spark-one') }, install: t('curl -fsSL http://100.90.0.9:18700/install | bash') })], ['m-install', base({ link: { name: t('spark-one') } })],
+  ['m-install', base({ link: { name: t('spark-one'), update: true, error: t('This computer could not sign in to spark-one over SSH') }, install: t('curl -fsSL http://100.90.0.9:18700/install | bash') })],
   ['m-install', base({ link: { name: t('mac-mini'), error: t('Open the Local AI app on mac-mini'), manual: false }, install: t('curl x | bash') })],
 ];
 

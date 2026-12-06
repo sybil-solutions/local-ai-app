@@ -20,7 +20,7 @@ export const s = {
   note: '', busy: false, command: '', logText: '',
   period: 'days', span: 'all', usage: null, ends: null, peers: null, install: null, draft: null, link: null,
   asking: null, look: null, crop: null, panning: false, // the model waiting to be allowed, and its recipe as fetched to show
-  form: {}, cards: {},
+  form: {}, cards: {}, updating: {},
 };
 
 export async function api(path, options = {}) {
