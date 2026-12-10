@@ -6,6 +6,7 @@ import { hostname } from 'node:os';
 import { fileURLToPath } from 'node:url';
 import * as agents from './agents.js';
 import * as engine from './engine.js';
+import * as extensions from './extensions.js';
 import * as machines from './machines.js';
 import * as recipes from './recipes.js';
 import { answer, publish, rememberTarget, sized } from './snapshot.js';
@@ -14,7 +15,7 @@ import { sendStatic } from './static.js';
 import * as telemetry from './telemetry.js';
 import * as update from './update.js';
 import * as usage from './usage.js';
-import { activePicture, at, config, event, fail, HOST, listPictures, picturePath, PORT, saveConfig, sleep } from './util.js';
+import { activePicture, at, config, event, fail, HOST, imageType, listPictures, picturePath, PORT, saveConfig, sleep } from './util.js';
 import * as weights from './weights.js';
 
 // Sent with everything. The page may load only what this server serves (plus pictures in a model card), run only its
@@ -104,13 +105,7 @@ async function endpoints() {
 }
 
 const BLOCKS = ['hands', 'models', 'stats', 'usage', 'gpus']; // what Home can show
-function validImage(type, buf) {
-  if (!buf.length || buf.length > 8e6) return false;
-  if (type === 'image/jpeg') return buf[0] === 0xff && buf[1] === 0xd8 && buf[2] === 0xff;
-  if (type === 'image/png') return buf.length >= 8 && buf.subarray(0, 8).equals(Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]));
-  if (type === 'image/webp') return buf.length >= 12 && buf.subarray(0, 4).toString() === 'RIFF' && buf.subarray(8, 12).toString() === 'WEBP';
-  return false;
-}
+const validImage = (type, buf) => buf.length > 0 && buf.length <= 8e6 && imageType(buf) === type;
 function writeAtomic(file, data) { const tmp = `${file}.${process.pid}.tmp`; writeFileSync(tmp, data, { mode: 0o600 }); renameSync(tmp, file); }
 async function saveSettings({ b }) {
   const drop = [];
@@ -209,6 +204,17 @@ const ROUTES = compile({
   // A download takes minutes: it is started, and the page follows it in the snapshot. Refused at once when there is nothing to download.
   'POST /api/app/download': async () => { const job = update.download(); job.catch(() => {}); await Promise.race([job, sleep(50)]); return update.view(); },
   'POST /api/app/update': update.update,
+  // Extensions (extensions.js): adding and removing one, then what one that is added may ask for.
+  'POST /api/extensions/:id': ({ p }) => extensions.add(p.id),
+  'DELETE /api/extensions/:id': ({ p }) => extensions.remove(p.id),
+  'POST /api/ext/:id/start': ({ p, b }) => extensions.startRun(p.id, b),
+  'DELETE /api/ext/:id/runs/:run': ({ p }) => extensions.stopRun(p.id, p.run),
+  'POST /api/ext/:id/engine': ({ p, b }) => extensions.ask(p.id, b),
+  'GET /api/ext/:id/library': ({ p }) => extensions.library(p.id),
+  'GET /api/ext/:id/library/:item': ({ p, res }) => extensions.sendItem(p.id, p.item, res),
+  'DELETE /api/ext/:id/library/:item': ({ p }) => extensions.removeItem(p.id, p.item),
+  'GET /api/ext/:id/settings': ({ p }) => extensions.settings(p.id),
+  'POST /api/ext/:id/settings': ({ p, b }) => extensions.saveSettings(p.id, b),
 });
 
 // Routes that need no key. Health is public; the rest answer only to your own Tailscale machines.
@@ -262,6 +268,7 @@ async function handle(req, res) {
     // The request's path is put after a fixed origin, so nothing in it is ever read as a host (a path beginning //
     // would be, and one that is no host at all would be an error instead of a page that is not there).
     const url = new URL(`http://local${req.url.startsWith('/') ? '' : '/'}${req.url}`), open = match(OPEN, req.method, url.pathname);
+    if (!open && url.pathname.startsWith('/ext/')) return extensions.sendFile(req, res, url.pathname);
     if (!open && !url.pathname.startsWith('/api/')) return await sendStatic(req, res, url.pathname);
     if (!open && !holdsKey(req)) fail(401, 'Enter this device\'s key');
     const [run, p] = open || match(ROUTES, req.method, url.pathname) || fail(404, 'Unknown route');
@@ -301,7 +308,8 @@ export async function start() {
   const every = (ms, fn) => setInterval(() => fn().catch?.((e) => event('error', 'loop.failed', { error: e.message })), ms);
   let queued = false;
   const soon = () => { if (!queued) { queued = true; setTimeout(() => { queued = false; publish().catch((e) => event('error', 'publish.failed', { error: e.message })); }, 150); } };
-  for (const part of [engine, agents, update, machines]) part.onChange(soon);
+  for (const part of [engine, agents, update, machines, extensions]) part.onChange(soon);
+  extensions.start();
   machines.follow();
   recipes.refresh();
   update.waitFor(() => engine.all().some((r) => r.busy));

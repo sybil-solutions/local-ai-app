@@ -1,0 +1,16 @@
+{
+  "schema": 1,
+  "id": "images",
+  "name": "Images",
+  "version": "1.0.0",
+  "kit": 1,
+  "line": "Make and edit pictures on your own GPU",
+  "kinds": ["image"],
+  "pages": [{ "id": "images", "label": "Images", "module": "page.js", "style": "page.css", "nav": true }],
+  "uses": ["runs", "engine", "library", "usage"],
+  "engine": { "routes": ["/v1/images/generations", "/v1/images/edits"] },
+  "library": { "limitGb": 20 },
+  "usage": { "unit": "image", "label": "Images" },
+  "home": { "button": "Make images", "opens": "images" },
+  "panel": { "button": "Open Images", "opens": "images" }
+}

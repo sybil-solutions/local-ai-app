@@ -165,6 +165,11 @@ function score(model) {
 // Numbers from a recipe or the registry, as numbers: a whole one no smaller than `least`, or an amount (null when it is none).
 const whole = (v, least = 0) => Math.max(least, Math.trunc(+v) || 0);
 const amount = (v) => (typeof v === 'number' && Number.isFinite(v) ? v : null);
+// What a recipe's model makes: text, unless the recipe says otherwise (`kind: "image"`). This is not `launch.kind`,
+// which says whether the engine is a container or a program. Every kind but text belongs to an extension
+// (server/extensions.js), and is listed only on a machine that has added it.
+const KIND = /^[a-z]{2,20}$/;
+export const kindOf = (recipe) => (typeof recipe?.kind === 'string' && KIND.test(recipe.kind) ? recipe.kind : 'text');
 function view(id) {
   const recipe = find(id);
   const model = own(catalog.models, recipe.model);
@@ -173,7 +178,7 @@ function view(id) {
   const aa = score(recipe.model);
   const text = `${(recipe.launch.args || []).join(' ')} ${recipe.launch.config?.text || ''}`;
   return {
-    id, local: isLocal(id), host: recipe.launch.kind === 'host', approve: asks(id), name: String(recipe.name || model?.name || recipe.model), card: recipe.card,
+    id, kind: kindOf(recipe), local: isLocal(id), host: recipe.launch.kind === 'host', approve: asks(id), name: String(recipe.name || model?.name || recipe.model), card: recipe.card,
     cards: whole(recipe.launch.cards, 1), machines: whole(recipe.launch.machines, 1), engine: ENGINES[String(recipe.engine || '').split(/[-@]/)[0]] || 'Custom', ctx: whole(recipe.launch.ctx),
     vision: !!recipe.launch.vision, tps: measured?.c1 ?? amount(proof?.tps), smart: amount(aa?.index), seqs: whole(recipe.launch.seqs, 1),
     speed: { c1: measured?.c1 ?? amount(proof?.tps), c4: measured?.c4 ?? null, c8: measured?.c8 ?? null, measured: !!measured, exact: measured?.exact ?? true, ttft: measured?.ttft ?? null, at: measured?.at ?? null,
@@ -379,7 +384,9 @@ function intelExtras(card, count, ownList, ids) {
 // One group per kind of card on the machine: its three picks, everything it can launch (`recipes`), what the
 // registry holds for these cards that this app will not start, each with the reason (`blocked`), and the setups
 // those belong to (`setups`). Nothing the registry has for the machine's cards is left out without a word.
-export function groups(gpus) {
+// `kinds` is the kinds of model this machine has added besides text. Those are listed apart (`more`), so the picks,
+// the setups and Models stay about text models; a kind that was not added is not listed at all.
+export function groups(gpus, kinds = []) {
   const byCard = new Map();
   for (const gpu of gpus) {
     const tested = testedFor(gpu), key = `${cardFor(gpu)}:${!!tested}`;
@@ -388,9 +395,10 @@ export function groups(gpus) {
   }
   const ids = [...new Set([...Object.keys(catalog.recipes), ...Object.keys(local)])];
   return [...byCard.values()].map(({ card, tested, members }) => {
-    const mine = ids.flatMap((id) => listed(id, card, members.length));
+    const every = ids.flatMap((id) => listed(id, card, members.length)), mine = every.filter((r) => r.kind === 'text');
+    const more = every.filter((r) => r.kind !== 'text' && kinds.includes(r.kind) && !r.why);
     const all = [...mine, ...intelExtras(card, members.length, mine, ids)].sort((a, b) => (b.tps || 0) - (a.tps || 0)), list = all.filter((r) => !r.why), setups = setupsOf(card, members.length, all);
-    return { card, name: own(catalog.cards, tested)?.name || members[0].name, untested: tested ? null : own(catalog.cards, card)?.name ?? null, gpus: members.map((g) => g.index), tiers: picksOf(list, setups), recommended: recommendedOf(card, setups, list), recipes: list, blocked: all.filter((r) => r.why), setups };
+    return { card, name: own(catalog.cards, tested)?.name || members[0].name, untested: tested ? null : own(catalog.cards, card)?.name ?? null, gpus: members.map((g) => g.index), tiers: picksOf(list, setups), recommended: recommendedOf(card, setups, list), recipes: list, blocked: all.filter((r) => r.why), setups, more };
   });
 }
 

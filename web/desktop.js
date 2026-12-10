@@ -8,24 +8,29 @@ import { CapNames, Caps, EditForm, facts, meta, ModelCard, UseButton } from './c
 import { ctxOf, fmt } from './format.js';
 import { attrs, data, html } from './html.js';
 import { Elsewhere, SCREENS, STATE } from './screens.js';
-import { all, chosen, D, here, HOME, model, others, run, runHosts, s, sections, shown } from './state.js';
+import { all, chosen, D, here, HOME, isText, model, others, run, runHosts, s, sections, shown } from './state.js';
 
 // [section, label, the screen it opens]. Keys 1 to 6 follow this order.
 export const NAV = [['home', 'Home', 'home'], ['models', 'Models', 'adv-models'], ['agents', 'Agents', 'agent'], ['machines', 'Machines', 'machines'], ['usage', 'Usage', 'usage'], ['settings', 'Settings', 'home-edit']];
+// Pages that extensions added to the top bar, as NAV's entries are written (web/extensions.js keeps this). They sit
+// before Settings and have no number key.
+export const MORE = [];
+const bar = () => [...NAV.slice(0, -1), ...MORE, NAV.at(-1)];
 // Which section each screen belongs to, for the top bar and for how its page is laid out.
 const SECTION = {
   'adv-models': 'models', 'model-page': 'models', edit: 'models', agent: 'agents', usage: 'usage',
+  extensions: 'settings',
   machines: 'machines', addmachine: 'machines', 'm-connect': 'machines', 'm-linked': 'machines', 'm-fail': 'machines', 'm-install': 'machines', 'm-setup': 'machines',
   settings: 'settings', advanced: 'settings', 'home-edit': 'settings', 'usage-reporting': 'settings', background: 'settings', crop: 'settings', endpoints: 'settings', registry: 'settings', 'hf-token': 'settings', 'app-update': 'settings',
 };
-const SETTINGS = [['home-edit', 'Home screen'], ['background', 'Background'], ['usage-reporting', 'Usage reporting'], ['endpoints', 'API endpoints'], ['registry', 'Registry'], ['hf-token', 'Hugging Face token']];
+const SETTINGS = [['home-edit', 'Home screen'], ['background', 'Background'], ['usage-reporting', 'Usage reporting'], ['extensions', 'Extensions'], ['endpoints', 'API endpoints'], ['registry', 'Registry'], ['hf-token', 'Hugging Face token']];
 
 // The top bar: the machine, the sections, and the running model with the layout switch.
 export function NavBar(page) {
   if (!s.snap) return html`<header class="nav"><span class="mark chip">${Dove}<span>Local AI</span></span></header>`;
-  const now = page ? SECTION[page] : 'home', r = D() && (s.dev === -1 || s.snap.devices[s.dev]?.online) && run(); // an offline machine's last snapshot is not live
-  const live = r?.phase === 'ready' && html`<button class="nlive" data-nav="home" aria-label="${r.name} is running. Go to Home"><i></i><span class="nm">${r.name}</span><em>${fmt(r.stats?.tps || 0)} tok/s</em></button>`;
-  return html`<header class="nav">${MachineChip({ nav: 'machines' })}<nav class="nlinks" aria-label="Sections">${NAV.map(([k, label, to], i) => html`<button${data({ nav: to })} title="${label} (${i + 1})"${attrs({ 'aria-current': now === k && 'page' })}>${label}</button>`)}</nav><div class="nr">${UpdatePill()}${live}${LayoutButton()}</div></header>`;
+  const now = page ? SECTION[page] || page : 'home', r = D() && (s.dev === -1 || s.snap.devices[s.dev]?.online) && run(); // an offline machine's last snapshot is not live
+  const live = r?.phase === 'ready' && html`<button class="nlive" data-nav="home" aria-label="${r.name} is running. Go to Home"><i></i><span class="nm">${r.name}</span>${isText(r) && html`<em>${fmt(r.stats?.tps || 0)} tok/s</em>`}</button>`;
+  return html`<header class="nav">${MachineChip({ nav: 'machines' })}<nav class="nlinks" aria-label="Sections">${bar().map(([k, label, to]) => html`<button${data({ nav: to })} title="${label}${NAV.some((n) => n[0] === k) ? ` (${NAV.findIndex((n) => n[0] === k) + 1})` : ''}"${attrs({ 'aria-current': now === k && 'page' })}>${label}</button>`)}</nav><div class="nr">${UpdatePill()}${live}${LayoutButton()}</div></header>`;
 }
 
 // Home: the widgets you switched on in a row, then a strip with a title, something in the middle, and the buttons.
@@ -38,7 +43,7 @@ export function DeskHome(id) {
   } else if (id === 'awake' || id === 'opened') {
     const r = run(), sub = [runLine(r, id === 'opened'), all().find((x) => x.id === r.recipe)?.engine, r.ctx && ctxOf(r.ctx)].filter(Boolean).join(' · ');
     const pop = s.agentsOpen && html`<div class="apop">${runHosts().length > 1 && html`<div class="apop-on">${RunOnSelect()}</div>`}${AgentList('open')}</div>`;
-    strip = Strip(r.name, sub, html`<div>${HOME().includes('stats') && Stats(r)}</div>`, html`${pop}${OpenButtons()}${StopButton()}`);
+    strip = Strip(r.name, sub, html`<div>${HOME().includes('stats') && isText(r) && Stats(r)}</div>`, html`${pop}${OpenButtons()}${StopButton()}`);
   } else {
     const st = STATE[id]();
     strip = Strip(st.word, st.line, html`<div class="cprog">${st.bar && ProgressBar(st.p)}${st.extra}</div>`, st.btns);
@@ -66,6 +71,6 @@ export function DeskPage(page) {
     const on = page === 'settings' || page === 'advanced' ? 'home-edit' : page, active = on === 'crop' ? 'background' : on;
     return html`<div class="ssplit"><div class="smenu">${SETTINGS.map(([id, label]) => html`<button class="${id === active ? 'on' : ''}"${data({ nav: id })}>${label}</button>`)}${VersionFoot()}</div><div class="pg">${body(on)}</div></div>`;
   }
-  const top = NAV.some((n) => n[2] === page) || page === 'key';
-  return html`<div class="pwrap pg${page === 'usage' ? ' wide' : ''}">${!top && html`<button class="pback" data-go="back">${Icon('left', 14)}Back</button>`}${body(page)}</div>`;
+  const top = bar().some((n) => n[2] === page) || page === 'key';
+  return html`<div class="pwrap pg${page === 'usage' || MORE.some((n) => n[2] === page) ? ' wide' : ''}">${!top && html`<button class="pback" data-go="back">${Icon('left', 14)}Back</button>`}${body(page)}</div>`;
 }

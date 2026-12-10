@@ -77,6 +77,10 @@ export function picks() {
   const g = group(), seen = new Set();
   return TIERS.map(([k, name]) => g?.tiers[k] && { ...g.tiers[k], tier: name }).filter((r) => r && !seen.has(r.id) && seen.add(r.id));
 }
+// Whether a run's model writes text. One that makes something else (an image model) belongs to an extension.
+export const isText = (r) => (r?.kind || 'text') === 'text';
+// The extension the machine being shown has added for a kind of model, or null.
+export const extFor = (kind) => (D().extensions || []).find((x) => x.added && x.kinds?.includes(kind)) || null;
 // The one model Home is about: one you started, else one found running on the machine, else one that failed.
 export function run() {
   const runs = D().runs;

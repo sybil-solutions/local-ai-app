@@ -10,6 +10,7 @@ import { applyBg, cropBox, cropImgStyle, loadOwn, onChange, onCrop } from './art
 import { CTX } from './components/models.js';
 import { GrowthReadout } from './components/usage.js';
 import { NAV } from './desktop.js';
+import { sync as syncExtensions } from './extensions.js';
 import { ctxOf } from './format.js';
 import { agentScoped, api, chosen, hasRoom, homeCfg, isFull, resolve, s, send, shown } from './state.js';
 import { desk, fitWindow, layout, panel, put, render } from './view.js';
@@ -150,6 +151,7 @@ async function follow() {
       Object.assign(s, { version: next.v, snap: next, online: true, needKey: false });
       if (s.dev !== -1 && !next.devices[s.dev]) s.dev = -1;
       if (s.runOn !== -1 && !next.devices[s.runOn]) s.runOn = -1;
+      try { syncExtensions(); } catch (e) { console.error(e); } // an extension that can't be drawn must not stop the page
     } catch (e) {
       lost = true;
       if (e.status === 401) s.needKey = true; else s.online = false;

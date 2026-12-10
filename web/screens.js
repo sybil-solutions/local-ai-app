@@ -7,7 +7,7 @@ import { HomeBlocks, OpenButtons, StartButton, Status, StopButton } from './comp
 import { Grip } from './components/icons.js';
 import { BareBar, Box, CloseBar, Head, HomeBar, KeyValue, Label, Line, NavRow, Note, ProgressBar, Row, Scroll, Spacer, SwitchRow, VersionFoot } from './components/layout.js';
 import { EditButton, EditForm, ListRow, meta, ModelCard, ModelDetail, UseButton } from './components/models.js';
-import { UsageBody } from './components/usage.js';
+import { MadeBody, UsageBody } from './components/usage.js';
 import { ago, count, mins } from './format.js';
 import { attrs, data, html } from './html.js';
 import { all, D, here, homeCfg, model, newer, picks, run, s, sections } from './state.js';
@@ -104,8 +104,8 @@ export const SCREENS = {
   chooser: () => html`${CloseBar()}${Head('Open with')}${RunOnSelect()}${Scroll(AgentList('open'))}`,
   runthis: () => html`${CloseBar()}${Head(s.runOnName ? `Run this on ${s.runOnName}` : 'Run this')}${Box(s.command, { mono: true })}${Spacer}${Button({ label: 'Copy', act: 'copy', kind: 'go' })}`,
   key: () => html`${BareBar}${Head('Enter the key', 'margin-top:24px')}${Note('It’s under Settings › API endpoints in the Local AI app on that machine, or in its file ~/.local-ai/config.json')}${typed('key', 'Key', 'Key')}${Spacer}${Button({ label: 'Connect', act: 'key', kind: 'go' })}`,
-  settings: () => html`${CloseBar('home')}${SettingsTabs('settings')}${NavRow('Home screen', 'home-edit')}${NavRow('Background', 'background')}${NavRow('Agents and folder', 'agent')}${NavRow('Machines', 'machines')}${NavRow('Usage', 'usage')}${NavRow('Usage reporting', 'usage-reporting')}${Spacer}${VersionFoot()}`,
-  advanced: () => html`${CloseBar('home')}${SettingsTabs('advanced')}${NavRow('Models', 'adv-models')}${NavRow('API endpoints', 'endpoints')}${NavRow('Registry', 'registry')}${NavRow('Hugging Face token', 'hf-token')}${Spacer}${VersionFoot()}`,
+  settings: () => html`${CloseBar('home')}${SettingsTabs('settings')}${NavRow('Home screen', 'home-edit')}${NavRow('Background', 'background')}${NavRow('Agents and folder', 'agent')}${NavRow('Machines', 'machines')}${NavRow('Usage', 'usage')}${NavRow('Usage reporting', 'usage-reporting')}${(s.snap.extensions || []).filter((x) => x.added).flatMap((x) => x.pages.map((p) => NavRow(p.label, p.id)))}${Spacer}${VersionFoot()}`,
+  advanced: () => html`${CloseBar('home')}${SettingsTabs('advanced')}${NavRow('Models', 'adv-models')}${NavRow('Extensions', 'extensions')}${NavRow('API endpoints', 'endpoints')}${NavRow('Registry', 'registry')}${NavRow('Hugging Face token', 'hf-token')}${Spacer}${VersionFoot()}`,
   'home-edit': () => {
     const { order, on } = homeCfg();
     const row = (k) => SwitchRow({ key: k, name: BLOCK_NAMES[k][0], sub: BLOCK_NAMES[k][1], hidden: !on.includes(k),
@@ -143,7 +143,7 @@ export const SCREENS = {
     return html`${CloseBar()}${Head('Machines')}${Scroll(html`${Label('Connected', { group: true })}${mine.map(DeviceRow)}${Label('On your Tailscale', { group: true })}${s.peers === null ? Note('Looking') : others.length ? others : Note('No other machines')}`)}${Button({ label: 'Add machine', go: 'addmachine' })}`;
   },
   addmachine: () => html`${CloseBar()}${Head('Add machine')}${typed('host', 'Address', 'http://100.64.0.10:18700')}${typed('mkey', 'Key', 'Not needed on your Tailscale')}${Spacer}${Button({ label: 'Add machine', act: 'connect', kind: 'go' })}`,
-  usage: () => html`${CloseBar()}${Head('Usage')}${Scroll(UsageBody())}`,
+  usage: () => html`${CloseBar()}${Head('Usage')}${Scroll(html`${UsageBody()}${MadeBody()}`)}`,
   'usage-reporting': () => {
     const r = s.snap.reporting || { configured: false, enabled: false, blocked: false };
     const sub = r.blocked ? 'Forced off by DO_NOT_TRACK=1' : r.enabled ? 'On · one anonymous report about once a day' : 'Off · nothing is sent';
@@ -158,6 +158,13 @@ export const SCREENS = {
       ${Note('Each report has a new, one-time random id used only to stop a network retry being counted twice. There is no installation id, so reports cannot be chained into a history for you or this machine.')}
       ${Note('No prompts, conversations, model or agent names, token counts, hardware details, file paths, projects, machine names, Tailscale details or credentials are included. Cloudflare processes the network address to deliver a report and enforce a short-lived rate limit; the usage service stores no address or user agent. Individual report records are deleted after 35 days. Only aggregate totals are public, and version or operating-system groups with fewer than five reports are folded into Other.')}
       ${TextLink({ label: 'Public aggregate dashboard', href: 'https://usage.sybilsolutions.ai/', style: 'margin:2px 0 0;text-align:left' })}`)}`;
+  },
+  // What Local AI can do beyond text models. Each is fetched when it is added, and only then does its page appear.
+  extensions: () => {
+    const row = (x) => html`<div class="item vrow${x.adding ? ' busy' : ''}"><span><b>${x.name}</b><small>${x.line}</small></span>${x.adding ? html`<small>Adding…</small><i class="instbar"></i>`
+      : html`<button class="inst vact"${data({ act: x.added ? 'extremove' : 'extadd', id: x.id })}>${x.added ? 'Remove' : 'Add'}</button>`}</div>`;
+    const list = s.snap.extensions || [];
+    return html`${CloseBar()}${Head('Extensions')}${Note(`More kinds of model, added to ${s.snap.name} when you ask. Removing one keeps what you made with it.`)}${Scroll(list.length ? list.map(row) : Note('None yet'))}`;
   },
   'adv-models': () => html`${CloseBar()}${Head('Models')}${Label(`${all().length} this machine can start, largest setup first`)}${Scroll(sections().map((sec) => html`${Label(sec.label, { group: true })}${sec.rows.map(ListRow)}`))}`,
   'model-page': () => {
