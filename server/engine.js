@@ -9,7 +9,7 @@ import { docker } from './dockercmd.js';
 import { discover } from './discovery.js';
 import { readCpu, readGpus } from './gpus.js';
 import { adoptHosts, checkHost, hostLog, launchHost, stopHost } from './hosts.js';
-import { blocked, cardFor, find, fitsCard, label, reachOf, shortNow } from './recipes.js';
+import { blocked, cardFor, find, fitsCard, kindOf, label, reachOf, shortNow } from './recipes.js';
 import { freeGpus, runs, setFailed, status, update } from './runs.js';
 import { loadSeconds } from './speed.js';
 import * as telemetry from './telemetry.js';
@@ -62,7 +62,7 @@ async function begin(id, picked) {
   if (picked != null && !Array.isArray(picked)) fail(400, 'gpus must be a list');
   const gpus = picked?.length ? picked : free.slice(0, need);
   if (gpus.length !== need || new Set(gpus).size !== need || gpus.some((g) => !free.includes(g))) fail(409, reachOf(recipe) === 'cpu' ? 'Another model is running on the processor' : `Needs ${need} free GPU${need > 1 ? 's' : ''}; ${free.length} free`);
-  const r = { id: port, recipe: id, host, name: label(id), url: `http://${ENGINE_HOST}:${port}`, gpus, phase: 'queued', detail: 'Queued', progress: null, error: null, since: Date.now(), busy: true, abort: new AbortController(), apis: null, stats: null, misses: 0 };
+  const r = { id: port, recipe: id, kind: kindOf(recipe), host, name: label(id), url: `http://${ENGINE_HOST}:${port}`, gpus, phase: 'queued', detail: 'Queued', progress: null, error: null, since: Date.now(), busy: true, abort: new AbortController(), apis: null, stats: null, misses: 0 };
   runs.set(port, r);
   config.last = id;
   saveConfig();
@@ -180,7 +180,7 @@ function describe(r) {
 
 export const all = () => [...runs.values()];
 // What the app is told about a run. Anything not named here stays inside the server.
-const SHOWN = ['id', 'host', 'recipe', 'name', 'url', 'gpus', 'since', 'readyAt', 'phase', 'detail', 'progress', 'error', 'failure', 'served', 'apis', 'stats', 'external', 'byStudio', 'reachable', 'born'];
+const SHOWN = ['id', 'kind', 'host', 'recipe', 'name', 'url', 'gpus', 'since', 'readyAt', 'phase', 'detail', 'progress', 'error', 'failure', 'served', 'apis', 'stats', 'external', 'byStudio', 'reachable', 'born'];
 export const listRuns = () => all().sort((a, b) => a.id - b.id).map((r) => ({
   ...Object.fromEntries(SHOWN.map((k) => [k, r[k]])), view: describe(r), expected: loadSeconds(r.recipe), ctx: find(r.recipe)?.launch?.ctx || r.window || 0, vision: !!find(r.recipe)?.launch?.vision,
 }));

@@ -3,10 +3,10 @@
 import { existsSync, mkdirSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { networkInterfaces } from 'node:os';
 import { basename, dirname, join } from 'node:path';
-import { dockerArgs } from './docker.js';
+import { CLOSED_NETWORK, dockerArgs } from './docker.js';
 import { docker } from './dockercmd.js';
 import { health } from './health.js';
-import { isLocal, label, reachOf } from './recipes.js';
+import { find, isLocal, kindOf, label, reachOf } from './recipes.js';
 import { removed, runs, setFailed, share, status, update } from './runs.js';
 import { at, ENGINE_HOST, event, fail, HOST, run } from './util.js';
 import * as weights from './weights.js';
@@ -25,6 +25,20 @@ async function rocm(launch) {
   return { kfd: KFD, groups: [...new Set(gids.filter((gid) => /^\d+$/.test(gid || '')))] };
 }
 
+// An engine for a kind of model an extension brought is closed in (docker.js): on its own bridge that leads nowhere,
+// with nothing published. On Linux the app reaches it there by the address Docker gave it. Docker Desktop keeps
+// containers inside a virtual machine this program cannot reach by address, so there the port is published as usual.
+const closes = (recipe) => kindOf(recipe) !== 'text' && process.platform === 'linux';
+async function closedUrl(name, port) {
+  const out = await docker(['inspect', '--format', `{{(index .NetworkSettings.Networks "${CLOSED_NETWORK}").IPAddress}}`, name], { timeout: 10000 }), ip = out.stdout.trim();
+  return /^[\d.]+$/.test(ip) ? `http://${ip}:${port}` : null;
+}
+async function closedNetwork(signal) {
+  if (!(await docker(['network', 'inspect', CLOSED_NETWORK], { timeout: 10000, signal })).code) return;
+  const made = await docker(['network', 'create', '--internal', CLOSED_NETWORK], { timeout: 20000, signal });
+  if (made.code && !/already exists/.test(made.stderr)) throw new Error(`Could not make the engine's closed network: ${made.stderr.trim().slice(-200)}`);
+}
+
 // Pulls the recipe's image if it is not here, then starts its container.
 export async function launchContainer(r, recipe, signal) {
   update(r, { phase: 'image', detail: 'Checking engine image', progress: null });
@@ -37,7 +51,9 @@ export async function launchContainer(r, recipe, signal) {
     update(r, { phase: 'starting', detail: 'Loading model', container: name, since: Date.now() });
     // The tailnet address is published only while this machine has it: Docker refuses to bind one that is gone (Tailscale stopped).
     const tailnet = share.ip && Object.values(networkInterfaces()).flat().some((a) => a?.address === share.ip) ? [share.ip] : [];
-    r.reachable = !!tailnet.length || !/^127\./.test(HOST); // whether the port is published where another machine can call it
+    const closed = closes(recipe);
+    if (closed) await closedNetwork(signal);
+    r.reachable = !closed && (!!tailnet.length || !/^127\./.test(HOST)); // whether the port is published where another machine can call it
     const configFile = L.config ? at('runs', String(r.id), basename(L.config.at)) : null;
     if (configFile) { mkdirSync(dirname(configFile), { recursive: true }); writeFileSync(configFile, L.config.text); }
     // Intel and AMD cards: the container gets each card's render node, and links to those nodes only (see docker.js).
@@ -49,12 +65,13 @@ export async function launchContainer(r, recipe, signal) {
       mkdirSync(devices.links, { recursive: true });
       for (const g of cards) symlinkSync(`../${basename(g.node)}`, join(devices.links, g.link));
     }
-    const started = await docker(dockerArgs({ run: r, launch: L, name, bind: [HOST, ...tailnet], mounts: weights.mounts(L), configFile, trusted: isLocal(r.recipe), devices, cpu: reach === 'cpu' }), { timeout: 120000, signal });
+    const started = await docker(dockerArgs({ run: r, launch: L, name, bind: [HOST, ...tailnet], mounts: weights.mounts(L), configFile, trusted: isLocal(r.recipe), devices, cpu: reach === 'cpu', closed }), { timeout: 120000, signal });
     if (started.code) {
       await docker(['rm', '-f', name]);
       r.container = null;
       throw new Error(started.stderr.trim().slice(-400) || 'docker run failed');
     }
+    if (closed) r.url = await closedUrl(name, L.port) || r.url;
     update(r, { busy: false, touched: Date.now() });
     event('info', 'run.container', { id: r.id, recipe: r.recipe, gpus: r.gpus });
 }
@@ -74,7 +91,7 @@ export const containerLogs = async (r, lines) => { const out = await docker(['lo
 
 // Each label is asked for by name, as a column of its own. Docker's list of all labels is joined with commas, and a
 // label an image brings along could hold a comma and a name of ours after it.
-const LABELS = ['port', 'recipe', 'reach', 'gpus', 'since'];
+const LABELS = ['port', 'recipe', 'reach', 'gpus', 'since', 'closed'];
 
 async function inspectAll() {
   const ps = await docker(['ps', '-a', '--filter', 'label=local-ai=1', '--format', ['{{.Names}}', '{{.State}}', '{{.Status}}', ...LABELS.map((k) => `{{.Label "local-ai.${k}"}}`)].join('\t')], { timeout: 10000 });
@@ -112,6 +129,7 @@ async function reconcile(c, listedAt) {
   let r = runs.get(id);
   if (!r) {
     r = { id, recipe: c.labels['local-ai.recipe'], name: label(c.labels['local-ai.recipe']), url: `http://${ENGINE_HOST}:${id}`, reachable: c.labels['local-ai.reach'] ? c.labels['local-ai.reach'] === '1' : !/^127\./.test(HOST), gpus: (c.labels['local-ai.gpus'] || '').split('+').filter(Boolean).map(Number), phase: 'starting', detail: 'Loading model', progress: null, error: null, since: +c.labels['local-ai.since'] || Date.now(), busy: false, container: c.name, apis: null, stats: null, misses: 0, seen: true };
+    if (c.labels['local-ai.closed'] === '1') r.url = await closedUrl(c.name, find(r.recipe)?.launch?.port) || r.url; // a closed engine is reached where Docker put it
     runs.set(id, r);
     event('info', 'run.adopted', { id, recipe: r.recipe });
   }

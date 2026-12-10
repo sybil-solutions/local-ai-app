@@ -1,7 +1,7 @@
 // Home: the model's name and state over the picture, and the blocks you switch on under Settings › Home screen.
 import { fmt, gb, mins } from '../format.js';
 import { data, html } from '../html.js';
-import { agentName, chosen, D, group, hasRoom, HOME, homeCfg, run, runHost, shown } from '../state.js';
+import { agentName, chosen, D, extFor, group, hasRoom, HOME, homeCfg, isText, run, runHost, shown } from '../state.js';
 import { Button, QuietButton, Split } from './controls.js';
 import { Icon } from './icons.js';
 import { Line } from './layout.js';
@@ -26,7 +26,9 @@ export const Stats = (r) => html`<div class="stats">${Stat('Decode tok/s', r.sta
 const GpuBars = () => html`<div class="wbtn"><span class="wtitle">GPUs</span>${D().gpus.map((g) => html`<div class="gpu"><span>GPU ${g.index}</span><i><u style="width:${g.total ? Math.min(100, ((g.busy && g.used == null ? g.total : g.used || 0) / g.total) * 100).toFixed(0) : 0}%"></u></i><span>${!g.total ? '—' : g.used == null ? `${gb(g.total)} GB${g.busy ? ', in use' : ''}` : `${gb(g.used)} of ${gb(g.total)} GB`}</span></div>`)}</div>`;
 
 export const StartButton = () => Button({ label: chosen().ready ? 'Run' : 'Download', act: 'start', kind: 'go', disabled: !hasRoom() });
-export const OpenButtons = () => Split(agentName() ? Button({ label: `Open ${agentName()}`, act: 'open', kind: 'go' }) : Button({ label: 'Choose an agent', go: 'chooser', kind: 'go' }), Button({ label: Icon('down'), go: 'chooser', aria: 'Choose an agent' }));
+// What a running model is for. A text model opens an agent. A model of another kind opens its extension's page.
+const UseButton = () => { const x = extFor(run().kind); return x?.home ? Button({ label: x.home.button, nav: x.home.opens, kind: 'go' }) : ''; };
+export const OpenButtons = () => (!isText(run()) ? UseButton() : Split(agentName() ? Button({ label: `Open ${agentName()}`, act: 'open', kind: 'go' }) : Button({ label: 'Choose an agent', go: 'chooser', kind: 'go' }), Button({ label: Icon('down'), go: 'chooser', aria: 'Choose an agent' })));
 // A model Local Studio started is stopped by asking Local Studio; any other that Local AI did not start is left alone.
 export const StopButton = () => (!run().external || run().byStudio) && Button({ label: 'Stop', act: 'stop', kind: 'neg' });
 
@@ -41,7 +43,7 @@ const Title = (phase) => {
 const BLOCKS = {
   hands: Title,
   models: (phase) => phase === 'off' && html`<div>${shown().map(PickRow)}${QuietButton({ label: 'More models', go: 'adv-models', style: 'margin-top:4px' })}</div>`,
-  stats: (phase) => phase !== 'off' && Stats(run()),
+  stats: (phase) => phase !== 'off' && isText(run()) && Stats(run()), // tokens a second are a text model's numbers
   usage: MiniUsage,
   gpus: GpuBars,
 };

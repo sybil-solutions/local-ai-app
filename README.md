@@ -269,6 +269,46 @@ What the app defends, and against whom:
 
 What it does not defend: an engine in a container has no key and no such door, so anything that can reach its port can use the model (keep the server on loopback or a private network such as Tailscale); any program of yours that answers like an OpenAI server on loopback is shown as a model; the registry is fetched over HTTPS but is not signed (a recipe must still be pinned, and a host recipe allowed); a copy cloned from this repository updates with `git pull` over HTTPS, also unsigned, while an installed copy checks a signed list of release files first.
 
+## Extensions
+
+What Local AI does beyond text models is added one piece at a time, under **Settings › Extensions**. A new install has
+none: no page, no code and no routes for one until it is added. The first is **Images**: make a picture from a
+description, or edit one, with an image model on your own GPU.
+
+An extension is a folder under `extensions/`: a manifest (`extension.json`) and the files of its page. It brings no
+code for the server. Its manifest says which kind of model it is for and what it uses of five services the server
+gives every extension (`server/extensions.js`):
+
+| Service | What it is | Routes, under `/api/ext/<id>/` |
+|---|---|---|
+| `runs` | Start and stop models of its own kinds | `POST start`, `DELETE runs/:run` |
+| `engine` | One request to the running model, on a route the manifest names | `POST engine` |
+| `library` | What was made, kept on this machine up to a size | `GET library`, `GET library/:item`, `DELETE library/:item` |
+| `usage` | What was made, counted by day | in the snapshot (`extensions[].made`) |
+| `settings` | A few settings of its own | `GET settings`, `POST settings` |
+
+A page is one module, written with `web/kit.js` and nothing else of the app's, that exports `screen(ctx)`, `acts` and
+`load(ctx)` (see `web/extensions.js`, and `extensions/images/page.js` for a whole one).
+
+**Which extensions exist is a list inside the app**, `server/extensions.lock.json`: each one's version and the size
+and SHA-256 of each of its files. A file is used only when it is exactly the one the list names, whether it was taken
+from this repository or downloaded from the app's release (`ext-<id>-<file>`), and it is served from the copy that
+was checked. So an extension is trusted exactly as far as the app that names it. Changing one means reading the
+change through, running `npm run lock:extensions`, and releasing the app; `tests/extensions.mjs` fails when the list
+and `extensions/` differ.
+
+**An engine for an extension's kind of model is closed in** (`server/docker.js`, `server/containers.js`). On Linux
+it runs on a Docker network that leads nowhere (`local-ai-closed`, made with `--internal`), with no port published,
+none of root's capabilities and a file system it cannot write to; the app reaches it by the address Docker gave it.
+The app downloads the weights itself, so the engine needs no network, and an engine image or model file that turned
+out hostile can neither send what you made anywhere nor change the machine. Docker Desktop (Windows) keeps
+containers where the app cannot reach them by address, so there the port is still published on this machine. What an
+extension made is shown on **Usage** in its own unit.
+
+A recipe says what its model makes with `"kind": "image"` (text when it says nothing). Recipes of a kind are listed
+only on a machine that added that kind's extension, apart from the text models (`groups[].more` in the snapshot).
+The engine has to answer OpenAI's `/v1/images/generations` and `/v1/images/edits`.
+
 ## Anonymous usage reporting
 
 Reporting is **off by default**, and its switch is in two places: **Settings → Usage reporting**, and a row on the Usage screen. There is no install-time or first-run prompt. Nothing is sent before the user turns it on, and activity from before opt-in is not backfilled. The Settings screen explains the fields and shows an example report beside the toggle.

@@ -5,6 +5,8 @@ export const store = (k, v) => { try { if (v === undefined) return localStorage.
 // came by address or by typing is remembered in this browser.
 const inlined = document.querySelector('meta[name=key]').content;
 const linked = /[#&]key=([0-9a-f]{16,})/.exec(location.hash || '')?.[1];
+// A page to open on once the app has answered, named in the address (#go=images): how the bar panel opens the app on a page.
+export const startAt = /[#&]go=([a-z][a-z0-9-]{1,30})/.exec(location.hash || '')?.[1] || null;
 if (linked) { store('key', linked); history.replaceState(null, '', `${location.pathname}${location.search}`); }
 
 export const s = {
@@ -77,6 +79,10 @@ export function picks() {
   const g = group(), seen = new Set();
   return TIERS.map(([k, name]) => g?.tiers[k] && { ...g.tiers[k], tier: name }).filter((r) => r && !seen.has(r.id) && seen.add(r.id));
 }
+// Whether a run's model writes text. One that makes something else (an image model) belongs to an extension.
+export const isText = (r) => (r?.kind || 'text') === 'text';
+// The extension the machine being shown has added for a kind of model, or null.
+export const extFor = (kind) => (D().extensions || []).find((x) => x.added && x.kinds?.includes(kind)) || null;
 // The one model Home is about: one you started, else one found running on the machine, else one that failed.
 export function run() {
   const runs = D().runs;

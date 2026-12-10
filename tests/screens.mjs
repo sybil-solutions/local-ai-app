@@ -159,6 +159,12 @@ const PAGES = [
   ['usage-reporting', base({}, { reporting: { configured: false, enabled: false, blocked: false } })],
   ['usage-reporting', base({}, { reporting: { configured: true, enabled: true, blocked: false, lastAccepted: '2026-11-10T11:00:00.000Z' } })],
   ['usage-reporting', base({}, { reporting: { configured: true, enabled: false, blocked: true, lastError: 'Report not accepted; will retry' } })],
+  // Extensions: none the app has, one not added, one being fetched, and one added (its own page is drawn by its module, which this test does not load).
+  ['extensions', base()], ['extensions', base({}, { extensions: [{ id: 'images', name: 'Images', line: 'Make and edit pictures on your own GPU', version: '1.0.0', added: false, adding: false }] })],
+  ['extensions', base({}, { extensions: [{ id: 'images', name: 'Images', line: 'Make and edit pictures on your own GPU', version: '1.0.0', added: false, adding: true }] })],
+  ['extensions', base({}, { extensions: [{ id: 'images', name: 'Images', line: 'Make and edit pictures on your own GPU', version: '1.0.0', added: true, adding: false, kinds: ['image'], uses: ['runs'], pages: [{ id: 'images', label: 'Images', module: 'page.js', style: null, nav: true }], home: { button: 'Make images', opens: 'images' }, made: { today: 2, total: 9 }, working: 0 }] })],
+  ['usage', base({}, { extensions: [{ id: 'images', name: 'Images', line: '', version: '1.0.0', added: true, adding: false, kinds: ['image'], uses: ['usage'], pages: [], usage: { unit: 'image', label: 'Images' }, made: { today: 2, total: 1234 }, working: 0 }] })],
+  ['settings', base({}, { extensions: [{ id: 'images', name: 'Images', line: '', version: '1.0.0', added: true, adding: false, kinds: ['image'], uses: [], pages: [{ id: 'images', label: 'Images', module: 'page.js', style: null, nav: true }], made: { today: 0, total: 0 }, working: 0 }] })],
   ['home-edit', base()], ['home-edit', base({}, { home: { order: ['usage', 'hands', 'models', 'stats', 'gpus'], on: ['usage'] } })],
   ['background', base()], ['background', () => { dataset.bg = 'none'; base({}, { picture: 1 })(); }], ['background', () => { dataset.bg = 'own'; dataset.tone = 'gray'; base({}, { picture: 1, pictureId: 'a1', pictures: [{ id: 'a1', at: 1, name: t('Sunset') }, { id: 'b2', at: 2, name: t('Forest') }], background: 'own' })(); }],
   ['crop', base()], ['crop', base({ crop: { queue: [{ url: 'blob:1', name: t('One') }, { url: 'blob:2', name: t('Two') }], index: 0, url: 'blob:1', name: t('One'), w: 1600, h: 900, zoom: 1.5, x: 0.5, y: 0.5 } })],

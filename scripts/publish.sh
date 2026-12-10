@@ -78,6 +78,13 @@ $(cat "$OUT/SHA256SUMS")
 \`\`\`
 NOTES
 FILES+=(local-ai-linux.tar.gz.sha256 SHA256SUMS local-ai-update.json local-ai-update.json.sig)
+# The extensions' files, each under the name an installed copy asks this release for (ext-<id>-<file>). The app
+# trusts none of them by where it came from: it uses a file only when it is the one its own list names
+# (server/extensions.lock.json), so the list must be what extensions/ holds before anything is published.
+node scripts/lock-extensions.mjs --check
+for dir in extensions/*/; do
+  for file in "$dir"*; do cp "$file" "$OUT/ext-$(basename "$dir")-$(basename "$file")"; FILES+=("ext-$(basename "$dir")-$(basename "$file")"); done
+done
 cd "$OUT"
 if gh release view "v$VERSION" --repo "$REPO" >/dev/null 2>&1; then
   gh release upload "v$VERSION" --repo "$REPO" --clobber "${FILES[@]}"

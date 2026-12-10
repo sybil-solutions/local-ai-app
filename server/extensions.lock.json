@@ -1,0 +1,21 @@
+{
+  "images": {
+    "name": "Images",
+    "line": "Make and edit pictures on your own GPU",
+    "version": "1.0.0",
+    "files": {
+      "extension.json": {
+        "sha256": "b420d5310e0357c14303ff9b470b50fcb4e7b04dad3a68cb30f5544eb56629f1",
+        "size": 595
+      },
+      "page.css": {
+        "sha256": "88dbbfeb3e49948c964cd519f4b8ee1fb2df5e1a9b8b387cccc317bee89f3fb5",
+        "size": 2511
+      },
+      "page.js": {
+        "sha256": "42e7d85dfb84876e5c69ccc7aa325b162a748dbb62e16b22b1c864c7a8a4a046",
+        "size": 8716
+      }
+    }
+  }
+}

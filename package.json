@@ -15,10 +15,12 @@
     "test:e2e": "node tests/e2e.mjs",
     "screens": "node tests/screens.mjs",
     "fuzz": "node tests/fuzz.mjs",
+    "test:extensions": "node tests/extensions.mjs",
+    "lock:extensions": "node scripts/lock-extensions.mjs",
     "release:mac": "scripts/release-mac.sh",
     "release:win": "scripts/release-win.sh",
     "release:public": "scripts/publish.sh",
-    "check": "eslint . && node tests/screens.mjs && node tests/fuzz.mjs && node tests/telemetry.mjs && node tests/integration.mjs && node tests/update.mjs && node tests/e2e.mjs"
+    "check": "eslint . && node tests/screens.mjs && node tests/fuzz.mjs && node tests/telemetry.mjs && node tests/integration.mjs && node tests/update.mjs && node tests/extensions.mjs && node tests/e2e.mjs"
   },
   "build": {
     "appId": "ai.sybilsolutions.local",

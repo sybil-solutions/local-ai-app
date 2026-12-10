@@ -1,6 +1,6 @@
 // Whether an engine answers, its first reply, which APIs it has, then its speed and usage once it is ready. The same
 // for a container, a host run and a model someone else started.
-import { find } from './recipes.js';
+import { find, kindOf } from './recipes.js';
 import { runs, setFailed, update } from './runs.js';
 import { measure, saveLoad, speedOf } from './speed.js';
 import * as telemetry from './telemetry.js';
@@ -77,6 +77,20 @@ export async function health(r) {
   const id = r.id, now = Date.now();
   const up = await pulse(r, now);
   if (runs.get(id) !== r || r.phase === 'stopping') return; // stopped while we were asking
+  // A model that does not write text (an image model) is ready once its engine answers: there is no question to ask
+  // it, no chat API to look for and no tokens a second to measure. Its extension counts what it makes.
+  if (r.kind === undefined) r.kind = r.external ? 'text' : kindOf(find(r.recipe));
+  if (r.kind !== 'text') {
+    if (up && r.phase !== 'ready' && r.phase !== 'failed') {
+      const seconds = Math.round((Date.now() - r.since) / 1000);
+      update(r, { phase: 'ready', detail: null, error: null, failure: null, apis: [], tried: true, seen: true, readyAt: Date.now() });
+      telemetry.record('started');
+      saveLoad(r.recipe, seconds);
+      event('info', 'run.ready', { id: r.id, recipe: r.recipe, seconds });
+    } else if (r.phase === 'ready' && !up && r.misses >= 15) { update(r, { phase: 'unresponsive', detail: null, heard: now - r.misses * 2000 }); event('warn', 'run.unresponsive', { id: r.id }); }
+    else if (!r.seen && r.phase !== 'failed' && now - r.since > START_DEADLINE) setFailed(r, 'The engine did not become ready within 2 hours');
+    return;
+  }
   if (up && r.phase !== 'ready' && !r.replying) {
     update(r, { phase: 'testing', detail: 'Asking it one question', replying: true });
     testReply(r).then((ok) => {

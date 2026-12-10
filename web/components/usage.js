@@ -3,7 +3,7 @@ import { count, fmt, mins } from '../format.js';
 import { html } from '../html.js';
 import { D, here, s } from '../state.js';
 import { Segmented, Toggle } from './controls.js';
-import { Label, Note, SwitchRow } from './layout.js';
+import { KeyValue, Label, Note, SwitchRow } from './layout.js';
 
 const LEVELS = ['#232220', '#45433f', '#6f6c66', '#9c9891', '#c8c4bc', '#f2efe9'];
 const day = (iso) => new Date(`${iso}T00:00:00Z`);
@@ -113,6 +113,11 @@ function ReportingOffer() {
   return html`${Label('Across installs', { group: true })}${SwitchRow({ name: 'Share anonymous usage', sub: 'Off · counts only, never a prompt or a model name', toggle: Toggle({ on: false, act: 'usagereport', label: 'Share anonymous usage' }) })}${Note('Settings › Usage reporting lists every field a report carries and every one it leaves out. Each report has a new one-time random id, so one day cannot be tied to another.')}`;
 }
 
+// What the machine's extensions made, each counted in its own unit: images are not tokens.
+export function MadeBody() {
+  const list = (D().extensions || []).filter((x) => x.added && x.usage && x.made);
+  return list.map((x) => html`${Label(`${x.usage.label} made by ${here()}`, { group: true })}${KeyValue([['Today', count(x.made.today)], ['All time', count(x.made.total)]])}`);
+}
 export function UsageBody() {
   if (!s.usage) return Note('Loading');
   const u = period(), total = [...u.by.values()].reduce((n, v) => n + v, 0) || 1;
