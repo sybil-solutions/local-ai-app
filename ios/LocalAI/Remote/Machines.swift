@@ -23,6 +23,14 @@ struct RemoteModel: Identifiable, Hashable {
     var context: Int
 }
 
+/// An extension added on one of your machines (Images, say), and what it made today.
+struct RemoteExtension: Hashable {
+    var name: String       // "Images"
+    var today: Int
+    var working: Bool
+    var line: String { working ? "Working…" : "\(today) today" }
+}
+
 enum MachineError: LocalizedError {
     case badAddress, needsKey, wrongKey, answered(Int), notLocalAI
     var errorDescription: String? {
@@ -42,6 +50,7 @@ private struct Snapshot: Decodable {
         var id: Int
         var name: String
         var phase: String
+        var kind: String?   // what it makes: "image", say. Text when the machine does not say
         var served: String?
         var ctx: Int?
         var reachable: Bool?
@@ -54,15 +63,27 @@ private struct Snapshot: Decodable {
         var online: Bool?
         var state: State?
     }
+    struct Extension: Decodable {
+        struct Panel: Decodable {}
+        struct Made: Decodable { var today: Int? }
+        var name: String?
+        var added: Bool?
+        var panel: Panel?
+        var made: Made?
+        var working: Int?
+    }
     var name: String
     var runs: [Run]
     var devices: [Device]?
+    var extensions: [Extension]?
 }
 
 @MainActor @Observable
 final class Machines {
     private(set) var list: [Machine] = []
     private(set) var models: [RemoteModel] = []
+    /// The extensions added on a machine that have a panel of their own, by the machine's id.
+    private(set) var extensions: [UUID: [RemoteExtension]] = [:]
     /// Why a machine could not be read, by its id. A machine that answered is not in here.
     private(set) var problems: [UUID: String] = [:]
 
@@ -101,21 +122,24 @@ final class Machines {
         list.removeAll { $0.id == machine.id }
         Keychain.remove(for: machine.id)
         problems[machine.id] = nil
+        extensions[machine.id] = nil
         save()
         models.removeAll { $0.machine == machine.name }
     }
 
     /// Asks every machine what it is running. A machine that does not answer keeps its place in the list, with why.
     func refresh() async {
-        var found: [RemoteModel] = [], failed: [UUID: String] = [:]
-        await withTaskGroup(of: (UUID, Result<[RemoteModel], Error>).self) { group in
+        var found: [RemoteModel] = [], added: [UUID: [RemoteExtension]] = [:], failed: [UUID: String] = [:]
+        await withTaskGroup(of: (UUID, Result<(models: [RemoteModel], extensions: [RemoteExtension]), Error>).self) { group in
             for machine in list {
                 let key = Keychain.key(for: machine.id) ?? ""
                 group.addTask { (machine.id, await Result { try await Self.models(on: machine, key: key) }) }
             }
             for await (id, result) in group {
                 switch result {
-                case .success(let models): found += models
+                case .success(let there):
+                    found += there.models
+                    added[id] = there.extensions
                 case .failure(let error): failed[id] = error.localizedDescription
                 }
             }
@@ -123,6 +147,7 @@ final class Machines {
         // The same model can be reached through two machines that are connected to each other: it is listed once.
         var seen = Set<String>()
         models = found.filter { seen.insert($0.id).inserted }.sorted { ($0.machine, $0.title) < ($1.machine, $1.title) }
+        extensions = added
         problems = failed
     }
 
@@ -153,12 +178,13 @@ final class Machines {
         return snapshot
     }
 
-    private nonisolated static func models(on machine: Machine, key: String) async throws -> [RemoteModel] {
+    private nonisolated static func models(on machine: Machine, key: String) async throws -> (models: [RemoteModel], extensions: [RemoteExtension]) {
         let snapshot = try await snapshot(of: machine.address, key: key)
-        // A model is called on its own port, at the address of the machine it runs on.
+        // A model is called on its own port, at the address of the machine it runs on. Only one that writes text is a
+        // model to talk to: an extension's model (pictures, say) has no chat API.
         func ready(_ runs: [Snapshot.Run], on name: String, host: String?) -> [RemoteModel] {
             guard let host else { return [] }
-            return runs.filter { $0.phase == "ready" && $0.reachable != false && ($0.apis?.contains("chat") ?? true) }.compactMap { run in
+            return runs.filter { $0.phase == "ready" && $0.reachable != false && ($0.kind ?? "text") == "text" && ($0.apis?.contains("chat") ?? true) }.compactMap { run in
                 var parts = URLComponents()
                 parts.scheme = "http"
                 parts.host = host
@@ -169,7 +195,10 @@ final class Machines {
         }
         let own = ready(snapshot.runs, on: snapshot.name, host: machine.address.host)
         let beyond = (snapshot.devices ?? []).filter { $0.online != false }.flatMap { ready($0.state?.runs ?? [], on: $0.name, host: URL(string: $0.url)?.host) }
-        return own + beyond
+        let extensions = (snapshot.extensions ?? []).filter { $0.added == true && $0.panel != nil }.compactMap { one in
+            one.name.map { RemoteExtension(name: $0, today: one.made?.today ?? 0, working: (one.working ?? 0) > 0) }
+        }
+        return (own + beyond, extensions)
     }
 }
 

@@ -21,6 +21,9 @@ struct SettingsScreen: View {
                         VStack(alignment: .leading, spacing: 2) {
                             Text(machine.name)
                             Text(machines.problems[machine.id] ?? summary(of: machine)).font(.footnote).foregroundStyle(machines.problems[machine.id] == nil ? Ink.muted : Ink.stop)
+                            ForEach(machines.extensions[machine.id] ?? [], id: \.self) { made in
+                                Text("\(made.name) · \(made.line)").font(.footnote).foregroundStyle(Ink.muted)
+                            }
                         }
                     }
                     .onDelete { rows in rows.map { machines.list[$0] }.forEach(machines.remove) }
