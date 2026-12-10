@@ -12,7 +12,8 @@ import { GrowthReadout } from './components/usage.js';
 import { NAV } from './desktop.js';
 import { sync as syncExtensions } from './extensions.js';
 import { ctxOf } from './format.js';
-import { agentScoped, api, chosen, hasRoom, homeCfg, isFull, resolve, s, send, shown } from './state.js';
+import { SCREENS, STATE } from './screens.js';
+import { agentScoped, api, chosen, hasRoom, homeCfg, isFull, resolve, s, send, shown, startAt } from './state.js';
 import { desk, fitWindow, layout, panel, put, render } from './view.js';
 
 const $ = (sel, el = document) => el.querySelector(sel);
@@ -141,6 +142,7 @@ onCrop(() => { if (s.nav !== 'crop') go('crop'); render(true); });
 setInterval(() => { if (document.hidden) return; if (s.nav === 'usage') LOAD.usage().catch(() => {}); if (s.nav === 'machines' || s.nav === 'm-install') LOAD.machines(); }, 12000);
 
 // The snapshot is long-polled: each answer is a full picture of the machine, and the page redraws from it.
+let started = false;
 async function follow() {
   for (;;) {
     let lost = false;
@@ -152,6 +154,7 @@ async function follow() {
       if (s.dev !== -1 && !next.devices[s.dev]) s.dev = -1;
       if (s.runOn !== -1 && !next.devices[s.runOn]) s.runOn = -1;
       try { syncExtensions(); } catch (e) { console.error(e); } // an extension that can't be drawn must not stop the page
+      if (startAt && !started) { started = true; if (SCREENS[startAt] && !STATE[startAt]) jump(startAt); } // opened on a page (#go=…), once
     } catch (e) {
       lost = true;
       if (e.status === 401) s.needKey = true; else s.online = false;

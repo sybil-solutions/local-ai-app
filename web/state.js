@@ -5,6 +5,8 @@ export const store = (k, v) => { try { if (v === undefined) return localStorage.
 // came by address or by typing is remembered in this browser.
 const inlined = document.querySelector('meta[name=key]').content;
 const linked = /[#&]key=([0-9a-f]{16,})/.exec(location.hash || '')?.[1];
+// A page to open on once the app has answered, named in the address (#go=images): how the bar panel opens the app on a page.
+export const startAt = /[#&]go=([a-z][a-z0-9-]{1,30})/.exec(location.hash || '')?.[1] || null;
 if (linked) { store('key', linked); history.replaceState(null, '', `${location.pathname}${location.search}`); }
 
 export const s = {

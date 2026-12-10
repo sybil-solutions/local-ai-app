@@ -10,7 +10,7 @@ const FEED = process.env.LOCAL_AI_REGISTRY || 'https://raw.githubusercontent.com
 const HF = process.env.HF_ENDPOINT || 'https://huggingface.co'; // the same Hugging Face the weights come from
 const REPO = /^[\w.-]+\/[\w.-]+$/;
 const REVISION = /^[0-9a-f]{40}$/;
-const ENGINES = { vllm: 'vLLM', sglang: 'SGLang', tabbyapi: 'TabbyAPI', 'llama.cpp': 'llama.cpp', mlx: 'MLX' };
+const ENGINES = { vllm: 'vLLM', sglang: 'SGLang', tabbyapi: 'TabbyAPI', 'llama.cpp': 'llama.cpp', mlx: 'MLX', 'sd.cpp': 'stable-diffusion.cpp' };
 const catalogFile = at('catalog.json');
 const localFile = at('recipes.json');
 
@@ -35,7 +35,11 @@ export async function refresh() {
   }
 }
 
-export const find = (id) => own(local, id) ?? own(catalog.recipes, id);
+// Recipes for kinds of model other than text are kept apart in the registry's catalog, under `more`, so a copy of
+// the app from before extensions (which reads `recipes` and takes every one for a text model) never sees them. One
+// filed there that does not say a kind other than text is not a recipe this app knows what to do with.
+const moreOf = (id) => { const r = own(catalog.more, id); return r && kindOf(r) !== 'text' ? r : undefined; };
+export const find = (id) => own(local, id) ?? own(catalog.recipes, id) ?? moreOf(id);
 // A host recipe this machine can run itself: Metal on Apple silicon; Python given the recipe's own script and nothing
 // else (no -c, no -m, no other file), the script matching its hash; every package pinned to one version; weights pinned
 // to a commit inside the run's folder; and one --port and at most one --host, which the app sets itself.
@@ -393,7 +397,7 @@ export function groups(gpus, kinds = []) {
     if (!byCard.has(key)) byCard.set(key, { card: cardFor(gpu), tested, members: [] });
     byCard.get(key).members.push(gpu);
   }
-  const ids = [...new Set([...Object.keys(catalog.recipes), ...Object.keys(local)])];
+  const ids = [...new Set([...Object.keys(catalog.recipes), ...Object.keys(catalog.more || {}), ...Object.keys(local)])];
   return [...byCard.values()].map(({ card, tested, members }) => {
     const every = ids.flatMap((id) => listed(id, card, members.length)), mine = every.filter((r) => r.kind === 'text');
     const more = every.filter((r) => r.kind !== 'text' && kinds.includes(r.kind) && !r.why);
