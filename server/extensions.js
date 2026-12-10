@@ -14,10 +14,11 @@ import { createHash, randomBytes } from 'node:crypto';
 import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { request } from 'node:http';
 import * as engine from './engine.js';
 import { find, kindOf } from './recipes.js';
 import * as release from './release.js';
-import { at, bytesUpTo, config, event, fail, imageType, own, PAYLOAD, readJson, saveConfig, writeJson } from './util.js';
+import { at, config, event, fail, imageType, own, PAYLOAD, readJson, saveConfig, writeJson } from './util.js';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const LOCK = JSON.parse(readFileSync(join(HERE, 'extensions.lock.json'), 'utf8'));
@@ -220,6 +221,21 @@ export function removeItem(id, itemId) {
 //   b.about   what to remember about what comes back
 const work = new Map();
 const MAX_ANSWER = 200e6;
+// The request to the engine. Not fetch: fetch gives up when no answer has started within five minutes, and a large
+// model on a small card takes longer than that over one picture. This waits for as long as the engine is there.
+async function post(url, headers, body) {
+  if (body instanceof FormData) { const form = new Response(body); headers = { ...headers, 'content-type': form.headers.get('content-type') }; body = Buffer.from(await form.arrayBuffer()); }
+  return new Promise((done, failed) => {
+    const req = request(url, { method: 'POST', headers: { ...headers, 'content-length': Buffer.byteLength(body) } }, (res) => {
+      const parts = []; let size = 0;
+      res.on('data', (c) => { size += c.length; if (size > MAX_ANSWER) req.destroy(new Error('The engine answered with too much')); else parts.push(c); });
+      res.on('end', () => done({ status: res.statusCode, body: Buffer.concat(parts) }));
+      res.on('error', failed);
+    });
+    req.on('error', failed);
+    req.end(body);
+  });
+}
 export function ask(id, b) {
   const x = need(id, 'engine');
   if (!x.routes.includes(b.route)) fail(403, `${x.name} does not use that route`);
@@ -240,13 +256,13 @@ export function ask(id, b) {
   const job = { id: randomBytes(8).toString('hex'), ext: id, since: Date.now(), error: null, about: about(b.about) };
   work.set(job.id, job);
   (async () => {
-    const res = await fetch(`${r.url}${b.route}`, { method: 'POST', headers, body });
-    if (!res.ok) throw new Error(`The engine answered ${res.status}: ${(await bytesUpTo(res, 4000).catch(() => '')).toString().slice(0, 200)}`);
-    const out = JSON.parse((await bytesUpTo(res, MAX_ANSWER)).toString('utf8')), list = Array.isArray(out?.data) ? out.data.filter((d) => typeof d?.b64_json === 'string') : [];
+    const res = await post(`${r.url}${b.route}`, headers, body);
+    if (res.status < 200 || res.status > 299) throw new Error(`The engine answered ${res.status}: ${res.body.toString().slice(0, 200)}`);
+    const out = JSON.parse(res.body.toString('utf8')), list = Array.isArray(out?.data) ? out.data.filter((d) => typeof d?.b64_json === 'string') : [];
     if (!list.length) throw new Error('The engine answered with no picture');
     for (const d of list) keep(x, Buffer.from(d.b64_json, 'base64'), { ...job.about, model: r.name, seconds: Math.round((Date.now() - job.since) / 1000) });
     work.delete(job.id);
-  })().catch((e) => { job.error = e.cause?.code === 'ECONNREFUSED' ? 'The model stopped before it finished' : e.message; event('warn', 'extension.ask', { id, error: e.message }); }).finally(notify);
+  })().catch((e) => { job.error = ['ECONNREFUSED', 'ECONNRESET'].includes(e.cause?.code || e.code) ? 'The model stopped before it finished' : e.message; event('warn', 'extension.ask', { id, error: e.message }); }).finally(notify);
   return { job: job.id };
 }
 
