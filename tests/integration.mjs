@@ -135,7 +135,13 @@ catalog.recipes[NOTED].proof = [{ tps: 50, gates: 'load chat reasoning tools con
 // One recipe needs both cards; another is one engine across two machines.
 const PAIR = 'smoke/gpu/pair.docker.2x', SPREAD = 'smoke/gpu/spread.docker.2x';
 catalog.cards['smoke-gpu'].setups = [{ cards: 1, machines: 1, label: 'Smoke Test GPU' }, { cards: 2, machines: 1, label: '2 × Smoke Test GPU (one machine)' }, { cards: 1, machines: 2, label: '2 × Smoke Test GPU' }];
-catalog.recipes[PAIR] = { ...docked({ cards: 2 }), model: 'pair-1', proof: [{ tps: 20 }] };
+// SHA-256 of the sorted launch JSON as emitted by the registry lab.
+const pairHash = '53cf4e3ace80bce62e7c7798fdf02cf4ed7f2fe0c6675387956774a2468a743a';
+catalog.recipes[PAIR] = { ...docked({ cards: 2, seqs: 8 }), model: 'pair-1',
+  proof: [{ tps: 20, gates: 'load chat reasoning tools context speed', launch_sha256: pairHash, log: 'sha256:0123456789abcdef', sweep: 'sha256:' + 'b'.repeat(64) }],
+  sweep: { schema: 'local-ai-registry/stream-sweep/1', waves: 3, at: '2026-12-01T10:00:00Z', launch_sha256: pairHash,
+    proof_log: 'sha256:0123456789abcdef', sha256: 'b'.repeat(64),
+    levels: [1, 2, 4, 8].map((c) => ({ concurrency: c, decode_tps: c * 19, wall_tps: c * 17, ttft_ms: 125 })) } };
 catalog.recipes[SPREAD] = { ...docked({ machines: 2, flags: ['--network host'] }), model: 'spread-1' };
 // A third recipe for both cards whose only speed is from the registry's older acceptance, and a much higher one
 // than the measured recipe's. The registry recommends the measured one for the two-card setup.
@@ -617,6 +623,9 @@ try {
   check('lists the setups this machine\'s cards can be part of, largest first, as the registry names them', setups.map((s) => s.label).join(' | ') === '2 × Smoke Test GPU (one machine) | 2 × Smoke Test GPU | Smoke Test GPU', JSON.stringify(setups));
   check('a recipe for both of the machine\'s cards is offered, and is one of the picks', offered.includes(PAIR) && picked.includes(PAIR) && nv.groups.flatMap((g) => g.recipes).find((r) => r.id === PAIR)?.cards === 2, picked.join(' '));
   const pairGroup = nv.groups.find((g) => g.card === 'smoke-gpu');
+  const pair = pairGroup?.recipes.find((r) => r.id === PAIR);
+  check('published lab sweep is visible before a local run and distinct from the C1 acceptance rate',
+    pair?.tps === 20 && pair.speed.c1 === 19 && pair.speed.c8 === 152 && pair.speed.labWaves === 3 && !pair.speed.measured && pair.speed.ttft === 0.125);
   check('a speed from the registry\'s older test does not make a model the fast pick over one that was measured', pairGroup?.tiers.fastest?.id === PAIR && pairGroup.recipes.find((r) => r.id === OLDFAST)?.speed.legacy === true && pairGroup.recipes.find((r) => r.id === PAIR)?.speed.legacy === false, pairGroup?.tiers.fastest?.id);
   check('the model shown first is the one the registry recommends for the largest setup', pairGroup?.recommended === PAIR, pairGroup?.recommended);
   const spread = refused.find((r) => r.id === SPREAD);

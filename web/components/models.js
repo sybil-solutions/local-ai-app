@@ -22,8 +22,10 @@ export const CapNames = (r) => capsOf(r).map(([k, name, v]) => html`<span class=
 const rate = (r, speed) => `${r.speed.exact === false ? '≈' : ''}${Math.round(speed)} tok/s`;
 export const facts = (r, wide) => [
   ['Intelligence', r.smart === null ? '—' : Math.round(r.smart)], ['C1 speed', r.speed.c1 ? `${rate(r, r.speed.c1)}${r.speed.legacy ? ', from an older test' : ''}` : '—'],
+  ...(r.speed.labWaves ? [['Registry lab', `${r.speed.labWaves} runs per level`]] : []),
   ...[2, 4, 8].filter((c) => r.speed[`c${c}`] != null).map((c) => [`C${c} total`, rate(r, r.speed[`c${c}`])]),
-  ...(r.speed.ttft != null ? [['C1 first token', `${r.speed.ttft} s`]] : []),
+  ...(r.speed.ttft != null ? [['C1 first token', r.speed.labWaves ? `${Math.round(r.speed.ttft * 1000)} ms` : `${r.speed.ttft} s`]] : []),
+  ...(wide && r.speed.labWaves && r.tps != null ? [['C1 acceptance', rate(r, r.tps)]] : []),
   ...(wide && r.speed.warmups ? [['Local test', `${r.speed.warmups} warm-up · ${r.speed.exact ? 'engine counts' : 'estimated'}`]] : []),
   ...(r.speed.failedAt ? [['Test stopped', `C${r.speed.failedAt} failed`]] : []),
   ['Context', ctxOf(r.ctx)],

@@ -11,7 +11,23 @@ const id = 'demo';
 try {
   writeFileSync(join(home, 'speeds.json'), JSON.stringify({ demo: { c1: 999 } }));
   writeFileSync(join(home, 'loads.json'), '{"demo":111}');
-  const { launchId, loadSeconds, measure, saveLoad, speedOf } = await import('../server/speed.js');
+  const { launchId, loadSeconds, measure, registrySweep, saveLoad, speedOf } = await import('../server/speed.js');
+  const hash = '4c51637f9c03548592ba8de7fbff2ee0bcef025cc8e8ada1d27983ba0e57a596'; // Python lab.launch_hash on the Unicode setup below
+  const source = { launch: { seqs: 8, image: 'fake', setup: '2 × GPU 🚦', ctx: 8192 },
+    proof: [{ gates: 'load chat reasoning tools context speed', launch_sha256: hash, log: 'sha256:0123456789abcdef', sweep: 'sha256:' + 'c'.repeat(64) }],
+    sweep: { schema: 'local-ai-registry/stream-sweep/1', launch_sha256: hash, proof_log: 'sha256:0123456789abcdef', sha256: 'c'.repeat(64),
+      waves: 3, at: '2026-12-01T00:00:00Z', levels: [1, 2, 4, 8].map((c) => ({ concurrency: c, decode_tps: 20 * c, wall_tps: 18 * c, ttft_ms: 50 })) } };
+  assert.deepEqual(registrySweep(source), { labWaves: 3, c1: 20, c2: 40, c4: 80, c8: 160, ttft: 0.05, at: source.sweep.at });
+  for (const change of [
+    (r) => { r.launch.ctx++; }, (r) => { r.proof[0].proxy = 'other'; }, (r) => { r.sweep.waves = 1; },
+    (r) => { r.sweep.levels.pop(); }, (r) => { r.sweep.levels[0].decode_tps = Infinity; },
+    (r) => { r.sweep.levels[0].concurrency = 2; }, (r) => { r.sweep.sha256 = 'f'.repeat(64); },
+    (r) => { r.proof[0].log = 'sha256:0000000000000000'; }, (r) => { r.proof[0].gates = 'chat'; },
+  ]) {
+    const altered = structuredClone(source);
+    change(altered);
+    assert.equal(registrySweep(altered), null);
+  }
   const { find, refresh } = await import('../server/recipes.js');
   const { runs } = await import('../server/runs.js');
   const { measureNow } = await import('../server/health.js');

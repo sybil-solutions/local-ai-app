@@ -42,7 +42,8 @@ const t = (text) => (poison ? `${text}${PAYLOAD}` : text); // free text: names, 
 
 const recipe = (id, name, extra = {}) => ({ id: t(id), name: t(name), local: false, host: false, card: 'card', cards: 1, engine: t('vLLM'), ctx: 262144, seqs: 8, vision: true, think: true, tools: true, kv: t('fp8'),
   tps: 120, smart: 41.5, sizeGb: 19.2, released: '2026-09-01', loadS: 95, ready: true, speed: { c1: 120.4, c2: 205, c4: 310, c8: 520, measured: true, exact: true, ttft: 0.21, at: '2026-11-09T10:00:00.000Z' }, ...extra });
-const RECIPES = () => [recipe('r/fast', 'Fast Model 3.5'), recipe('r/balanced', 'Balanced Model'), recipe('r/smart', 'Smart Model 27B', { cards: 2, kv: null, ready: false }),
+const RECIPES = () => [recipe('r/fast', 'Fast Model 3.5'), recipe('r/balanced', 'Balanced Model'), recipe('r/smart', 'Smart Model 27B', { cards: 2, kv: null, ready: false,
+  speed: { c1: 115, c2: 200, c4: 300, c8: 480, measured: false, exact: true, labWaves: 3, ttft: 0.071 } }),
   recipe('r/host', 'Host Model MLX', { host: true, engine: t('MLX'), sizeGb: null, smart: null, speed: { c1: null, c4: null, c8: null, measured: false, exact: true, ttft: null, at: null }, vision: false, tools: false, loadS: null }),
   recipe('r/mine', 'My Own Recipe', { local: true, released: null })];
 const run = (phase, extra = {}) => ({ id: 18701, host: false, recipe: t('r/fast'), name: t('Fast Model 3.5'), url: t('http://127.0.0.1:18701'), gpus: [0], since: NOW - 120e3, readyAt: NOW - 60e3, expected: 95,

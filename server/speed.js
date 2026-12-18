@@ -26,6 +26,33 @@ export function speedOf(id, launch) {
   const hit = own(speeds, speedKey(id, launch));
   return launch && hit?.launch === launch && hit.suite === SUITE ? hit : null;
 }
+
+// A registry sweep has its own prompt, repetitions and identity. Never persist
+// it as a local test or fill gaps in a partially completed local measurement.
+export function registrySweep(recipe) {
+  const sweep = recipe?.sweep, proof = recipe?.proof?.[0], launch = recipe?.launch;
+  if (!launch || !proof || sweep?.schema !== 'local-ai-registry/stream-sweep/1' ||
+      proof.legacy || proof.reported || proof.proxy || proof.failed || proof.withdrawn ||
+      proof.gates !== 'load chat reasoning tools context speed' ||
+      !/^[a-f0-9]{64}$/.test(sweep.sha256) || proof.sweep !== `sha256:${sweep.sha256}` ||
+      !/^sha256:[a-f0-9]{16}$/.test(proof.log) || sweep.proof_log !== proof.log ||
+      !Number.isInteger(sweep.waves) || sweep.waves < 3 || sweep.waves > 10 || !Array.isArray(sweep.levels)) return null;
+  // Match lab.launch_hash, which escapes non-ASCII UTF-16 code units in sorted JSON.
+  const text = stable(launch).replace(/[\u007f-\uffff]/g, (c) => '\\u' + c.charCodeAt(0).toString(16).padStart(4, '0'));
+  if (sweep.launch_sha256 !== proof.launch_sha256 || proof.launch_sha256 !== createHash('sha256').update(text).digest('hex')) return null;
+  const levels = LEVELS.filter((c) => c <= (launch.seqs ?? 1));
+  if (!levels.length || levels.length !== sweep.levels.length) return null;
+  const result = { labWaves: sweep.waves, at: sweep.at };
+  for (const [i, level] of levels.entries()) {
+    const row = sweep.levels[i];
+    if (row?.concurrency !== level || !Number.isFinite(row.decode_tps) || row.decode_tps <= 0 ||
+        !Number.isFinite(row.wall_tps) || row.wall_tps <= 0 || !Number.isFinite(row.ttft_ms) || row.ttft_ms < 0) return null;
+    result[`c${level}`] = row.decode_tps;
+    if (level === 1) result.ttft = row.ttft_ms / 1000;
+  }
+  return result;
+}
+
 export const loadSeconds = (id, launch) => launch && own(loads, id)?.launch === launch ? loads[id].seconds : null;
 export function saveLoad(id, launch, seconds) {
   if (!launch) return;
