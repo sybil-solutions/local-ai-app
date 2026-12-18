@@ -8,7 +8,7 @@
 // goes to the panel and back, and stops the model. Any error the page logs on the way fails the run, and so does a
 // page that keeps working when nothing is happening.
 //
-// Usage: node tests/e2e.mjs        (on Linux without a display: xvfb-run -a node tests/e2e.mjs)
+// On Linux without a display, use xvfb-run -a -s "-screen 0 1440x1000x24" node tests/e2e.mjs
 import { spawn } from 'node:child_process';
 import { chmodSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:http';
@@ -118,14 +118,16 @@ try {
   await until('its model list', async () => (await state(OTHER, 'there')).groups?.[0]?.recipes.length === 3, 30000);
   await api(OTHER, 'there', '/api/runs', { method: 'POST', body: { recipe: 'e2e/balanced' } });
 
-  // An editor running under Electron can pass its Node-only mode to the
-  // shell. The desktop test needs the actual Electron window.
-  delete process.env.ELECTRON_RUN_AS_NODE;
+  // Editors may pass Electron's Node-only mode to their shells. A desktop
+  // scale of 2 also turns a 1440px test display into a 720px narrow layout.
+  const desktop = world('here', PORT);
+  delete desktop.ELECTRON_RUN_AS_NODE;
+  if (process.platform === 'linux') desktop.GDK_SCALE = '1';
   launch(join(ROOT, 'node_modules', '.bin', 'electron'), ['.', `--user-data-dir=${join(WORK, 'window')}`, `--remote-debugging-port=${DEBUG}`,
     // The page does not redraw while its window is hidden, and a window covered by another counts as hidden. The
     // test must not depend on what else is on the screen of the machine it runs on.
     '--disable-backgrounding-occluded-windows', '--disable-renderer-backgrounding', '--disable-features=CalculateNativeWinOcclusion',
-    ...(process.platform === 'linux' ? ['--no-sandbox', '--disable-gpu'] : [])], world('here', PORT));
+    ...(process.platform === 'linux' ? ['--no-sandbox', '--disable-gpu'] : [])], desktop);
   const target = await until('the app\'s window', async () => (await (await fetch(`http://127.0.0.1:${DEBUG}/json`)).json()).find((t) => t.type === 'page' && t.url.includes(`:${PORT}`)), 60000);
   ws = new WebSocket(target.webSocketDebuggerUrl);
   await new Promise((done, failed) => { ws.onopen = done; ws.onerror = failed; });
@@ -155,7 +157,8 @@ try {
   await shows('the model to be running', '.cin .nsub', /^Running/, 90000);
   const mine = (await state(PORT, 'here')).runs.find((r) => r.recipe === 'e2e/fast');
   check('the model starts and Home shows it running', mine?.phase === 'ready' && /Swift One/.test(await text('.cin .nname')));
-  check('the top bar shows it live', /tok\/s/.test(await text('.nlive')));
+  const live = await text('.nlive');
+  check('the top bar shows it live', /tok\/s/.test(live), `${await page('innerWidth')}px, visible text ${JSON.stringify(live)}`);
   // The top bar's parts keep to their own room, however long the running model's name is and however narrow the window.
   const crowded = () => page(`(() => { const box = (e) => e.getBoundingClientRect(), on = (q) => [...document.querySelectorAll(q)].filter((e) => e.getClientRects().length), over = (list) => list.map(box).filter((a, i, all) => all.some((b, j) => j > i && Math.min(a.right, b.right) - Math.max(a.left, b.left) > 1)).length; const pill = on('.nlive')[0]; return over(on('.nav > *')) + over(on('.nr > *')) + (pill ? on('.nlive > *').filter((e) => box(e).right > box(pill).right + 1).length : 0); })()`);
   check('nothing in the top bar runs into anything else', (await crowded()) === 0, `${await crowded()} parts overlap`);
