@@ -43,15 +43,31 @@ A machine that already runs Local AI installs it on another Linux machine on you
 | `LOCAL_AI_PORT` | `18700` | The app. Engines take the next 99 ports. |
 | `LOCAL_AI_HOME` | `~/.local-ai` | Config, your recipes, usage, events. |
 | `LOCAL_AI_MODELS` | `~/.local-ai/models` | Downloaded weights. A recipe that asks for the Hugging Face cache layout uses `HF_HOME/hub` instead. Several folders, separated by `:`, mean: download to the first, and look in the others for weights you already have (see below). |
-| `LOCAL_AI_REGISTRY` | the registry's `dist/catalog.json` | Where recipes come from. |
+| `LOCAL_AI_REGISTRY` | the registry's `dist/release.json` on GitHub main | URL of a release manifest, or a direct catalog URL for a custom feed. |
 | `LOCAL_AI_DISCOVER` | on | `0` shows only the models this app started, and stops it looking for ones started elsewhere. |
 | `LOCAL_AI_TERMINAL` | the first one installed | `none` opens no terminal: Open always gives the command to paste (a machine nobody sits at). |
+
+### Use a registry on this machine
+
+Run `make serve` in a checkout of [local-ai-registry](https://github.com/sybil-solutions/local-ai-registry).
+Then start this server with the local release.
+
+```sh
+LOCAL_AI_REGISTRY=http://127.0.0.1:8787/api/v2/release.json npm run server
+```
+
+The app checks the manifest ID, catalog size, SHA-256, schema, counts and setup
+references before replacing its saved list. A failed refresh leaves the previous
+catalog and your separate edits intact. Settings → Registry shows the same short
+release ID as the website. A URL ending in `/release.json` must have a sibling
+`catalog.json`. Direct catalog URLs work without manifest checks. Choose a source
+you trust. Checksums detect inconsistent files and cannot authenticate a publisher.
 
 ## How it works
 
 ```mermaid
 flowchart LR
-  registry[(local-ai-registry)] -->|catalog.json, hourly| server
+  registry[(local-ai-registry)] -->|release.json hourly and catalog.json on change| server
   subgraph machine[Your machine]
     app[web app] <-->|GET /api/state, long-polled<br>one request per button| server[server :18700]
     server -->|docker run / stop / ps / logs| engine[engine :18701…]
@@ -106,7 +122,8 @@ server/
   meter.js      the front port of a host run: passes requests to the engine and counts their tokens
   usage.js      tokens served, from each engine's own counters; who is calling
   telemetry.js  optional anonymous daily reports; off unless enabled in Settings
-  recipes.js    the registry catalog, your own recipes, the three picks per GPU, model cards
+  registry.js   release checks, updates and the offline catalog
+  recipes.js    your own recipes, the three picks per GPU, model cards
   speed.js      measured tokens per second and load times
   agents.js     coding agents: find, open on a model, install, update
   shell.js      the person's own shell: its PATH, running a command in it, launch scripts
@@ -192,7 +209,7 @@ Every route is one line in `ROUTES` in `server/index.js`. All of them need `Auth
              recommended }],                                   // the recipe shown first: the registry's first pick for the largest setup, or null
   runs: [Run],
   usage: { all, days: [{ d, v }] },                            // tokens ever, and per day for the last 84 days that had any
-  catalog: { at, error, count, id },
+  catalog: { at, error, count, id, release, custom },
   last,                                                        // the recipe started most recently
   devices: [{ i, name, url, online, error, state }],           // state is that machine's own snapshot
   agents: [{ id, name, needs, installed, version, latest, canInstall, canUpdate, app, job }], agent, folder,
@@ -223,7 +240,7 @@ Run    = { id,            // the port it serves on
 | File | Holds |
 |---|---|
 | `config.json` | The key, connected machines, default agent and folder, Home layout, background, last recipe, the host recipes you allowed. |
-| `catalog.json` | The registry as last fetched. |
+| `catalog.json` | Last usable catalog with its source fingerprint, release ID and local checksum. |
 | `recipes.json` | Your own recipes, by id. They override the registry's. |
 | `usage.json` | Tokens per day and per hour, by model. |
 | `telemetry.json` | One-time pending report batches and delivery state, only after anonymous reporting is enabled. |

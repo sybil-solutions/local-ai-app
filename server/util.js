@@ -19,6 +19,8 @@ mkdirSync(HOME, { recursive: true, mode: 0o700 });
 // A value stored under a name that came from outside (a recipe id, a model name): only what was really put there,
 // never something every object has, such as `constructor`.
 export const own = (map, key) => (map && typeof key === 'string' && Object.hasOwn(map, key) ? map[key] : undefined);
+// Canonical JSON for host approval fingerprints and registry manifest IDs.
+export const stable = (v) => (Array.isArray(v) ? `[${v.map(stable).join(',')}]` : v && typeof v === 'object' ? `{${Object.keys(v).sort().map((k) => `${JSON.stringify(k)}:${stable(v[k])}`).join(',')}}` : JSON.stringify(v) ?? 'null');
 export const sleep = (ms) => new Promise((done) => setTimeout(done, ms));
 // One at a time: whoever asks while the question is still being answered waits for that answer instead of asking
 // again. Without it, every request that arrives during a slow lookup starts the lookup over.

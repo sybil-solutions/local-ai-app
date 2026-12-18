@@ -118,7 +118,9 @@ try {
   await until('its model list', async () => (await state(OTHER, 'there')).groups?.[0]?.recipes.length === 3, 30000);
   await api(OTHER, 'there', '/api/runs', { method: 'POST', body: { recipe: 'e2e/balanced' } });
 
-  // The app.
+  // An editor running under Electron can pass its Node-only mode to the
+  // shell. The desktop test needs the actual Electron window.
+  delete process.env.ELECTRON_RUN_AS_NODE;
   launch(join(ROOT, 'node_modules', '.bin', 'electron'), ['.', `--user-data-dir=${join(WORK, 'window')}`, `--remote-debugging-port=${DEBUG}`,
     // The page does not redraw while its window is hidden, and a window covered by another counts as hidden. The
     // test must not depend on what else is on the screen of the machine it runs on.

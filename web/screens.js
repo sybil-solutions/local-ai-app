@@ -188,7 +188,8 @@ export const SCREENS = {
   logs: () => html`${CloseBar()}${Head('Engine output')}${Note('The last lines before it stopped')}${Box(s.logText, { mono: true, style: 'flex:1;overflow:auto;white-space:pre-wrap' })}${Button({ label: 'Copy', act: 'copy', kind: 'go' })}`,
   registry: () => {
     const c = D().catalog;
-    return html`${CloseBar()}${Head('Registry')}${KeyValue([['Source', 'local-ai-registry'], ['Version', c.id || '—'], ['Recipes', c.count], ['Checked', c.at ? ago(c.at) : '—']])}${c.error && Note('Couldn’t reach it. Using the saved list.')}${Spacer}${Button({ label: 'Check for updates', act: 'refresh', kind: 'go' })}`;
+    const saved = c.count ? 'Using the saved list.' : 'No saved recipes yet.';
+    return html`${CloseBar()}${Head('Registry')}${KeyValue([['Source', c.custom ? 'Custom registry' : 'local-ai-registry'], [c.release ? 'Release' : 'Catalog', c.id || '—'], ['Recipes', c.count], ['Checked', c.at ? ago(c.at) : '—']])}${c.error && Note(`Couldn’t update. ${saved}`)}${Spacer}${Button({ label: 'Check for updates', act: 'refresh', kind: 'go' })}`;
   },
   'hf-token': () => html`${CloseBar()}${Head('Hugging Face token')}${Note('Some models are locked until you accept their terms on Hugging Face. A read token lets Local AI download them.')}${typed('token', 'Token', D().hfToken ? `Saved, ends in ${D().hfToken}` : 'hf_…', 'password')}${TextLink({ label: 'Make a token on Hugging Face', href: 'https://huggingface.co/settings/tokens', style: 'margin:2px 0 0;text-align:left' })}${Spacer}${Button({ label: 'Save', act: 'savetoken', kind: 'go' })}${D().hfToken && Button({ label: 'Remove token', act: 'removetoken', kind: 'neg' })}`,
   // A newer version: Download, then Restart to update (as T3 Code does). A copy cloned from its repo pulls and restarts in one.

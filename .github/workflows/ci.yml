@@ -1,11 +1,12 @@
 # Every push and pull request, on Linux: lint for mistakes that break at runtime and draw every screen; fuzz what
 # decides what is safe and run the real server against stand-in engines (integration); then run the real desktop app
-# and drive it through its window (end to end). There are no unit tests.
+# and drive it through its window (end to end).
 name: CI
 on:
   push:
     branches: [main]
   pull_request:
+  merge_group:
   workflow_dispatch:
 permissions:
   contents: read
@@ -24,10 +25,14 @@ jobs:
         with:
           node-version: 22
           cache: npm
-      - run: npm ci --ignore-scripts
+      - run: npm ci --ignore-scripts --no-audit --no-fund
       - run: npx eslint .
       - name: Every screen draws, and nothing it is told becomes markup
         run: node tests/screens.mjs
+      - name: Registry integrity, cache recovery and offline refresh
+        run: node tests/registry.mjs
+      - name: Telemetry respects the local setting
+        run: node tests/telemetry.mjs
       - name: install.sh, the one-line installer and the release scripts
         run: shellcheck -S warning install.sh scripts/get.sh scripts/release-mac.sh scripts/release-win.sh scripts/publish.sh
   integration:
@@ -61,6 +66,6 @@ jobs:
         with:
           node-version: 22
           cache: npm
-      - run: npm ci # with its install scripts: Electron fetches its program in one
+      - run: npm ci --no-audit --no-fund # Electron needs its install script
       - name: The real desktop app, driven through its window
         run: xvfb-run -a node tests/e2e.mjs

@@ -3,36 +3,23 @@ import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { availableParallelism, freemem, totalmem } from 'node:os';
 import { flagProblem, resourceProblem } from './docker.js';
+import { catalog, refresh as updateRegistry } from './registry.js';
 import { loadSeconds, speedOf } from './speed.js';
-import { at, bytesUpTo, config, event, fail, jsonUpTo, own, readJson, saveConfig, writeJson } from './util.js';
+import { at, bytesUpTo, config, event, fail, own, readJson, saveConfig, stable, writeJson } from './util.js';
+export { registry } from './registry.js';
 
-const FEED = process.env.LOCAL_AI_REGISTRY || 'https://raw.githubusercontent.com/sybil-solutions/local-ai-registry/main/dist/catalog.json';
 const HF = process.env.HF_ENDPOINT || 'https://huggingface.co'; // the same Hugging Face the weights come from
 const REPO = /^[\w.-]+\/[\w.-]+$/;
 const REVISION = /^[0-9a-f]{40}$/;
 const ENGINES = { vllm: 'vLLM', sglang: 'SGLang', tabbyapi: 'TabbyAPI', 'llama.cpp': 'llama.cpp', mlx: 'MLX' };
-const catalogFile = at('catalog.json');
 const localFile = at('recipes.json');
 
-let catalog = readJson(catalogFile, { cards: {}, recipes: {}, models: {}, builds: {} });
 const local = Object.assign(Object.create(null), readJson(localFile, {})); // your own recipes, by id. An id can be any text, so the object has no inherited names
-const feed = { at: null, error: null };
 
 export async function refresh() {
-  try {
-    const res = await fetch(FEED, { signal: AbortSignal.timeout(60000) });
-    if (!res.ok) throw new Error(`registry answered ${res.status}`);
-    const next = await jsonUpTo(res, 64e6);
-    if (!next || typeof next.cards !== 'object' || typeof next.recipes !== 'object' || !next.cards || !next.recipes) throw new Error('registry returned an unknown format');
-    for (const part of ['models', 'builds']) if (!next[part] || typeof next[part] !== 'object') next[part] = {};
-    catalog = next;
-    writeJson(catalogFile, next);
-    Object.assign(feed, { at: new Date().toISOString(), error: null });
-    event('info', 'registry.updated', { recipes: Object.keys(next.recipes).length });
-  } catch (e) {
-    feed.error = e.message;
-    event('warn', 'registry.unreachable', { error: e.message, cached: Object.keys(catalog.recipes).length });
-  }
+  const before = catalog;
+  await updateRegistry();
+  if (catalog !== before) cards.clear();
 }
 
 export const find = (id) => own(local, id) ?? own(catalog.recipes, id);
@@ -137,7 +124,6 @@ export function shortNow(id) {
 // A host recipe runs as this user, outside any container, so the registry naming it is not enough: it starts only once
 // the person at this machine has been shown what it runs and allowed it. What was allowed is this exact launch (its
 // fingerprint), so a recipe that changes afterwards asks again.
-const stable = (v) => (Array.isArray(v) ? `[${v.map(stable).join(',')}]` : v && typeof v === 'object' ? `{${Object.keys(v).sort().map((k) => `${JSON.stringify(k)}:${stable(v[k])}`).join(',')}}` : JSON.stringify(v) ?? 'null');
 const marks = new WeakMap();
 function fingerprint(id) {
   const launch = find(id)?.launch;
@@ -422,9 +408,6 @@ export function reset(id) {
   event('info', 'recipe.reset', { id });
   return { id };
 }
-
-// The registry as the app shows it: when it was last fetched, any error, how many recipes, and which version.
-export const registry = () => ({ ...feed, count: Object.keys(catalog.recipes).length, id: (catalog.sha256 || '').slice(0, 7) });
 
 // The model's page on Hugging Face: the repo the registry names. Only a model the registry gives no repo for is looked
 // up by name, since anyone can publish a repo with a matching name. A card is kept for a day; a model that has none is
