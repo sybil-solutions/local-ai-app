@@ -11,11 +11,14 @@ import { event, PORT, run } from './util.js';
 // (LOCAL_AI_STAND_INS=1) shows them, so running the tests on a machine never puts a test model on the Home, or its
 // tokens in the usage, of the copy in use there.
 const STAND_INS = process.env.LOCAL_AI_STAND_INS === '1';
+// Concurrent test runs use the same model names. Each sees only its own fixtures.
+const TEST_RUN = STAND_INS && process.env.LOCAL_AI_TEST_RUN;
 
 // An engine serves one model, or says what it is on /metrics. A proxy in front of cloud APIs (or of several engines)
 // lists many models and has no engine counters, so it is not shown as a model running here. Returns the model id.
 async function isEngine(url, models) {
   const id = Array.isArray(models) ? models[0]?.id : null;
+  if (TEST_RUN && models?.[0]?.test_run !== TEST_RUN) return null;
   if (id && !STAND_INS && models.some((m) => m?.owned_by === 'local-ai-tests')) return null;
   if (!id || models.length === 1) return id || null;
   try {

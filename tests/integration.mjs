@@ -22,6 +22,7 @@ import { fileURLToPath } from 'node:url';
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
 const HOME = mkdtempSync(join(tmpdir(), 'local-ai-integration-'));
+process.env.LOCAL_AI_TEST_RUN = String(process.pid);
 const PORT = 28700 + Math.floor(Math.random() * 400) * 2; // run ports are PORT+1..99, host engines PORT+100..199
 const APPLE = process.platform === 'darwin' && process.arch === 'arm64';
 const DRI = join(HOME, 'dri'); // where a server under test looks for Intel cards' render nodes: empty, until a test makes some
@@ -59,6 +60,9 @@ function serve(handler) {
     let body = '';
     for await (const chunk of req) body += chunk;
     const [code, data, type = 'application/json'] = handler(req, body);
+    if (req.url === '/v1/models' && Array.isArray(data.data)) {
+      for (const model of data.data) model.test_run ??= process.env.LOCAL_AI_TEST_RUN;
+    }
     res.writeHead(code, { 'content-type': type });
     res.end(typeof data === 'string' ? data : JSON.stringify(data));
   });
@@ -181,6 +185,7 @@ const appUsage = await serve((req, body) => {
 });
 // A proxy in front of cloud models: answers /v1/models with several, has no engine counters. Not a model running here.
 const proxy = await serve((req) => (req.url === '/v1/models' ? [200, { data: [{ id: 'cloud-a' }, { id: 'cloud-b' }] }] : [404, { error: 'not found' }]));
+const unrelatedEngine = await serve((req) => (req.url === '/v1/models' ? [200, { data: [{ id: 'unrelated', owned_by: 'local-ai-tests', test_run: 'other' }] }] : [404, {}]));
 // Local Studio's gateway in front of an engine with no counters: its /metrics has only its own numbers, and it keeps
 // what each request used by day, model and machine. 5000 tokens were served before the app first sees it; rows for
 // another machine behind the same gateway, and for another model, are never this model's.
@@ -189,11 +194,13 @@ const studioRows = [
   { day: '2026-01-01', machineId: 'peer', model: 'studio-model', client: 'pi', requests: 9, errors: 0, inputUncached: 90000, cacheRead: 0, cacheWrite: 0, output: 9000, ttftSumMs: 9000 },
   { day: '2026-01-01', machineId: 'here', model: 'other-model', client: 'pi', requests: 9, errors: 0, inputUncached: 90000, cacheRead: 0, cacheWrite: 0, output: 9000, ttftSumMs: 9000 },
 ];
-const studio = await serve((req) => {
+const studio = await serve((req, body) => {
   if (req.url === '/v1/models') return [200, { data: [{ id: 'studio-model', max_model_len: 32768, owned_by: 'local-ai-tests', local_studio: { machineId: 'here', via: 'local' } }] }];
   if (req.url === '/metrics') return [200, 'local_studio_uptime_seconds 5\nlocal_studio_gateway_inflight 0', 'text/plain'];
   if (req.url === '/api/usage/daily') return [200, studioRows];
   if (req.method === 'POST' && req.url === '/v1/chat/completions') {
+    // Discovery posts {} to learn which APIs exist. A capability check uses no tokens.
+    if (!body.includes('messages')) return [400, { error: 'messages required' }];
     studioRows.push({ day: '2026-01-02', machineId: 'here', model: 'studio-model', client: 'api', requests: 1, errors: 0, inputUncached: 1000, cacheRead: 500, cacheWrite: 0, output: 100, ttftSumMs: 500 });
     return [200, { choices: [{ message: { content: 'ok' } }], usage: { prompt_tokens: 1500, completion_tokens: 100 } }];
   }
@@ -293,7 +300,7 @@ async function cleanup() {
   for (const dir of [FAKE_DOCKER, THERE_DOCKER]) { try { for (const f of readdirSync(dir).filter((x) => x.endsWith('.json'))) pids.push(JSON.parse(readFileSync(join(dir, f), 'utf8')).pid); } catch { /* the Docker path never ran */ } }
   try { pids = pids.concat(Object.values(JSON.parse(readFileSync(join(HOME, 'hosts.json'), 'utf8'))).map((h) => h.pid)); } catch { /* none started */ }
   for (const pid of pids) if (pid && alive(pid)) { try { process.kill(-pid, 'SIGKILL'); } catch { /* gone */ } }
-  outside.close(); registry.close(); appUsage.close(); proxy.close(); studio.close(); twin.close(); hf.close(); if (controller) controller.kill();
+  outside.close(); registry.close(); appUsage.close(); proxy.close(); unrelatedEngine.close(); studio.close(); twin.close(); hf.close(); if (controller) controller.kill();
   writeFileSync(logFile, log);
   if (failures.length) console.log(`\n--- server log (last 60 lines) ---\n${log.trim().split('\n').slice(-60).join('\n')}`);
   rmSync(HOME, { recursive: true, force: true });
@@ -446,6 +453,7 @@ try {
   check('the installer keeps the hash of the Node it may download', /NODE_SUM=[0-9a-f]{64}/.test(readFileSync(join(ROOT, 'install.sh'), 'utf8')));
   check('settings refuse a terminal that is not installed', (await api('/api/settings', { method: 'POST', body: { terminal: 'no-such-terminal' } })).status === 400);
   check('does not take a proxy of several models for a model running here', !(await state()).runs.some((r) => r.id === proxy.address().port));
+  check('discovery ignores engines from another test run', !(await state()).runs.some((r) => r.id === unrelatedEngine.address().port));
   const seen = await until('a first read of its counters', async () => (await state()).runs.find((r) => r.id === port)?.stats, 15000);
   check('shows the engine\'s lifetime prefill speed before it sees a prefill, not 0', seen.pps === 3000, `pps ${seen.pps}`);
   await chat(port, false);
@@ -462,6 +470,8 @@ try {
   const sport = studio.address().port;
   await until('the model behind Local Studio\'s gateway to be found', async () => (await state()).runs.find((r) => r.external && r.id === sport), 45000);
   await until('a first read of the gateway', async () => (await state()).runs.find((r) => r.id === sport)?.stats, 25000);
+  const probe = await fetch(`http://127.0.0.1:${sport}/v1/chat/completions`, { method: 'POST', body: '{}' });
+  check('a gateway API probe consumes no tokens', probe.status === 400 && studioRows.length === 3);
   await chat(sport, false);
   check('of an engine with no counters and the gateway in front of it, shows the gateway only', !(await state()).runs.some((r) => r.id === twin.address().port));
   const viaStudio = await until('its tokens to be counted', async () => { const r = (await state()).runs.find((x) => x.id === sport); return r?.stats?.used > 0 && r; }, 30000);
@@ -628,6 +638,16 @@ try {
     pair?.tps === 20 && pair.speed.c1 === 19 && pair.speed.c8 === 152 && pair.speed.labWaves === 3 && !pair.speed.measured && pair.speed.ttft === 0.125);
   check('a speed from the registry\'s older test does not make a model the fast pick over one that was measured', pairGroup?.tiers.fastest?.id === PAIR && pairGroup.recipes.find((r) => r.id === OLDFAST)?.speed.legacy === true && pairGroup.recipes.find((r) => r.id === PAIR)?.speed.legacy === false, pairGroup?.tiers.fastest?.id);
   check('the model shown first is the one the registry recommends for the largest setup', pairGroup?.recommended === PAIR, pairGroup?.recommended);
+  const editedPair = structuredClone(catalog.recipes[PAIR]);
+  editedPair.launch.seqs = 4;
+  check('a local edit to the launch is accepted', (await api('/api/recipes', { method: 'POST', body: { id: PAIR, ...editedPair } })).status === 200);
+  const readPair = async () => (await state()).groups.flatMap((g) => g.recipes).find((r) => r.id === PAIR);
+  await until('edited launch to appear', async () => (await readPair())?.local, 10000);
+  const edited = await readPair();
+  check('editing a launch clears inherited C1 and registry sweep claims',
+    edited.tps === null && edited.speed.c1 === null && edited.speed.c8 === null && edited.speed.labWaves === null);
+  check('resetting the recipe restores the registry entry', (await api(`/api/recipes?id=${encodeURIComponent(PAIR)}`, { method: 'DELETE' })).status === 200);
+  await until('the original lab rates to return', async () => (await readPair())?.speed.c8 === 152, 10000);
   const spread = refused.find((r) => r.id === SPREAD);
   check('a recipe that is one engine across two machines is listed under its setup, says so, and is not started', spread?.machines === 2 && /Runs across 2 machines/.test(spread?.why || '') && (await api('/api/runs', { method: 'POST', body: { recipe: SPREAD } })).status === 409, spread?.why);
   const hungry = refused.find((r) => r.id === HUNGRY);

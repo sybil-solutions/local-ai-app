@@ -7,6 +7,7 @@ Usage: python3 fake_engine.py --host 127.0.0.1 --port 8080
 Only the standard library, so a host recipe that runs it needs no packages.
 """
 import json
+import os
 import socketserver
 import sys
 import time
@@ -35,7 +36,8 @@ class Handler(BaseHTTPRequestHandler):
 
     def do_GET(self):
         if self.path.split("?")[0] == "/v1/models":
-            return self.send(200, {"object": "list", "data": [{"id": MODEL, "object": "model", "owned_by": "local-ai-tests"}]})
+            return self.send(200, {"object": "list", "data": [{"id": MODEL, "object": "model",
+                              "owned_by": "local-ai-tests", "test_run": os.environ.get("LOCAL_AI_TEST_RUN")}]})
         if self.path == "/metrics":
             lines = ['vllm:%s{model_name="%s"} %d\n' % (k, MODEL, v) for k, v in COUNTS.items()]
             return self.send(200, ("".join(lines) + "process_start_time_seconds %r\n" % STARTED).encode(), "text/plain")

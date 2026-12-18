@@ -154,13 +154,16 @@ const amount = (v) => (typeof v === 'number' && Number.isFinite(v) ? v : null);
 function view(id) {
   const recipe = find(id);
   const model = own(catalog.models, recipe.model);
-  const proof = recipe.proof?.find((p) => !p.failed);
   const launch = launchId(recipe), measured = speedOf(id, launch);
-  const series = measured ?? (isLocal(id) ? null : registrySweep(recipe));
+  // An edit may carry the old proof in its saved JSON. It cannot certify a
+  // different launch, even when the edited recipe still has the same ID.
+  const edited = isLocal(id), source = edited ? own(catalog.recipes, id) : recipe;
+  const proof = source && launchId(source) === launch ? source.proof?.find((p) => !p.failed) : null;
+  const series = measured ?? (edited ? null : registrySweep(recipe));
   const aa = score(recipe.model);
   const text = `${(recipe.launch.args || []).join(' ')} ${recipe.launch.config?.text || ''}`;
   return {
-    id, local: isLocal(id), host: recipe.launch.kind === 'host', approve: asks(id), name: String(recipe.name || model?.name || recipe.model), card: recipe.card,
+    id, local: edited, host: recipe.launch.kind === 'host', approve: asks(id), name: String(recipe.name || model?.name || recipe.model), card: recipe.card,
     cards: whole(recipe.launch.cards, 1), machines: whole(recipe.launch.machines, 1), engine: ENGINES[String(recipe.engine || '').split(/[-@]/)[0]] || 'Custom', ctx: whole(recipe.launch.ctx),
     vision: !!recipe.launch.vision, tps: measured?.c1 ?? amount(proof?.tps), smart: amount(aa?.index), seqs: whole(recipe.launch.seqs, 1),
     speed: { c1: series?.c1 ?? amount(proof?.tps), c2: series?.c2 ?? null, c4: series?.c4 ?? null, c8: series?.c8 ?? null,

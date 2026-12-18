@@ -362,11 +362,15 @@ if (process.platform === 'darwin' && process.arch === 'arm64') {
 }
 
 // ---- 11. the running server ----------------------------------------------------------------------------------------
-const PORT = 29700 + Math.floor(rnd() * 200) * 2;
+// Two suites with the same seed must never target each other's app.
+const reservation = createServer();
+await new Promise((done) => reservation.listen(0, '127.0.0.1', done));
+const PORT = reservation.address().port;
 const registry = createServer((_req, res) => { res.writeHead(200, { 'content-type': 'application/json' }); res.end(JSON.stringify({ cards: {}, models: {}, builds: {}, recipes: { 'fuzz/none': { card: 'none', model: 'm', engine: 'vllm', launch: { image: 'x', port: 1 } } } })); });
 await new Promise((done) => registry.listen(0, '127.0.0.1', done));
+await new Promise((done) => reservation.close(done));
 let log = '';
-const server = spawn(process.execPath, [join(ROOT, 'server', 'index.js')], { cwd: ROOT, env: { ...process.env, PI_CODING_AGENT_DIR: join(HOME, 'pi'), LOCAL_AI_PORT: String(PORT), LOCAL_AI_SHARE: '0', LOCAL_AI_REGISTRY: `http://127.0.0.1:${registry.address().port}/c.json` }, stdio: ['ignore', 'pipe', 'pipe'] });
+const server = spawn(process.execPath, [join(ROOT, 'server', 'index.js')], { cwd: ROOT, env: { ...process.env, PI_CODING_AGENT_DIR: join(HOME, 'pi'), LOCAL_AI_PORT: String(PORT), LOCAL_AI_SHARE: '0', LOCAL_AI_DISCOVER: '0', LOCAL_AI_REGISTRY: `http://127.0.0.1:${registry.address().port}/c.json` }, stdio: ['ignore', 'pipe', 'pipe'] });
 server.stdout.on('data', (b) => { log += b; });
 server.stderr.on('data', (b) => { log += b; });
 const sleep = (ms) => new Promise((done) => setTimeout(done, ms));
@@ -381,7 +385,8 @@ const send = (method, path, { headers = {}, body } = {}, agent = pool) => new Pr
   req.end(body);
 });
 try {
-  for (let i = 0; i < 60 && (await send('GET', '/api/health')).status !== 200; i++) await sleep(250);
+  for (let i = 0; i < 60 && server.exitCode === null && !log.includes('server.started'); i++) await sleep(250);
+  if (!log.includes('server.started') || (await send('GET', '/api/health')).status !== 200) throw new Error('test server did not start');
   const key = JSON.parse(readFileSync(join(HOME, 'config.json'), 'utf8')).key;
   // The files that may be served: what is in web/, one folder deep.
   const WEB = join(ROOT, 'web'), files = new Map();
