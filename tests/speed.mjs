@@ -87,7 +87,12 @@ try {
   await assert.rejects(test(8, { cancel: 2 }), { name: 'AbortError' });
   await assert.rejects(test(8, { fail: 1 }), /503/);
   assert.equal(speedOf(id, launch), partial.result);
-  assert.deepEqual(JSON.parse(readFileSync(join(home, 'speeds.json'))).demo, partial.result);
+  const saved = JSON.parse(readFileSync(join(home, 'speeds.json')));
+  assert.equal(saved.demo.c1, 999); // old unbound history remains available for inspection
+  assert.deepEqual(saved[JSON.stringify([id, launch, partial.result.suite])], partial.result);
+  assert.equal(partial.result.warmups, 1);
+  const restarted = await import('../server/speed.js?restart');
+  assert.deepEqual(restarted.speedOf(id, launch), partial.result);
 
   const changed = await current('b');
   assert.notEqual(changed, launch);

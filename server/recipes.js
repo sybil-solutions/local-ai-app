@@ -163,7 +163,7 @@ function view(id) {
     cards: whole(recipe.launch.cards, 1), machines: whole(recipe.launch.machines, 1), engine: ENGINES[String(recipe.engine || '').split(/[-@]/)[0]] || 'Custom', ctx: whole(recipe.launch.ctx),
     vision: !!recipe.launch.vision, tps: measured?.c1 ?? amount(proof?.tps), smart: amount(aa?.index), seqs: whole(recipe.launch.seqs, 1),
     speed: { c1: measured?.c1 ?? amount(proof?.tps), c2: measured?.c2 ?? null, c4: measured?.c4 ?? null, c8: measured?.c8 ?? null,
-      failedAt: measured?.failedAt ?? null, measured: !!measured, exact: measured?.exact ?? true, ttft: measured?.ttft ?? null, at: measured?.at ?? null,
+      warmups: measured?.warmups ?? null, failedAt: measured?.failedAt ?? null, measured: !!measured, exact: measured?.exact ?? true, ttft: measured?.ttft ?? null, at: measured?.at ?? null,
       legacy: !measured && !!proof?.legacy }, // its only speed is from the registry's older acceptance, which did not measure speed the way the lab does now
     sizeGb: amount(own(catalog.builds, recipe.weights)?.size_gb),
     released: typeof model?.released === 'string' ? model.released : null, loadS: loadSeconds(id, launch),

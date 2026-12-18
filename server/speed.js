@@ -20,8 +20,10 @@ export function launchId(recipe) {
   }
   return ids.get(recipe);
 }
+// A new launch never overwrites an older launch's measurements.
+const speedKey = (id, launch) => JSON.stringify([id, launch, SUITE]);
 export function speedOf(id, launch) {
-  const hit = own(speeds, id);
+  const hit = own(speeds, speedKey(id, launch));
   return launch && hit?.launch === launch && hit.suite === SUITE ? hit : null;
 }
 export const loadSeconds = (id, launch) => launch && own(loads, id)?.launch === launch ? loads[id].seconds : null;
@@ -77,7 +79,7 @@ async function wave(url, model, c, signal) {
 
 export async function measure({ id, launch, url, model, seqs, signal, onLevel }) {
   await answer(url, model, signal); // the first answer after a load is always slow, so it does not count
-  const result = { suite: SUITE, launch, at: new Date().toISOString(), exact: true, waves: {} };
+  const result = { suite: SUITE, launch, warmups: 1, at: new Date().toISOString(), exact: true, waves: {} };
   for (const c of LEVELS.filter((level) => level <= Math.max(1, seqs || 1))) {
     onLevel(c);
     const waves = [];
@@ -96,8 +98,9 @@ export async function measure({ id, launch, url, model, seqs, signal, onLevel })
   }
   signal.throwIfAborted();
   if (launch) {
-    writeJson(speedsFile, { ...speeds, [id]: result });
-    speeds[id] = result;
+    const key = speedKey(id, launch);
+    writeJson(speedsFile, { ...speeds, [key]: result });
+    speeds[key] = result;
   }
   event('info', 'speed.measured', { id, launch, c1: result.c1, c2: result.c2, c4: result.c4, c8: result.c8 });
   return result;
