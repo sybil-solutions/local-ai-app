@@ -690,11 +690,12 @@ try {
   check('a failed run can be cleared', (await api(`/api/runs/${second}`, { method: 'DELETE' })).status === 200 && !(await state()).runs.some((x) => x.id === second));
 
   // Weights already on this machine. LOCAL_AI_MODELS names a second folder; the repo `kept` is in it exactly as
-  // published, so the recipe is shown as ready, is checked against the published checksums once, and runs from there.
+  // published. It is checked against the published checksums before it is shown as ready.
   const ready = (id) => nv.groups.flatMap((g) => g.recipes).find((r) => r.id === id)?.ready;
-  check('weights already on this machine count as on disk', ready(NOTED) === true && ready(DOCKED) === true);
+  check('unchecked folders need verification before they count as ready', ready(NOTED) === false && ready(DOCKED) === true && nv.groups.flatMap((g) => g.recipes).find((r) => r.id === NOTED)?.check === true);
   const kept = await begins(NOTED);
   await until('the recipe with weights already here to be ready', async () => { const r = (await state()).runs.find((x) => x.id === kept); if (r?.phase === 'failed') throw new Error(r.error); return r?.phase === 'ready'; }, 60000);
+  check('only the verified weights count as ready', (await state()).groups.flatMap((g) => g.recipes).find((r) => r.id === NOTED)?.ready === true);
   const keptRun = JSON.parse(readFileSync(join(FAKE_DOCKER, `local-ai-${kept}.json`), 'utf8')), keptOpt = (name) => keptRun.options.filter((o) => o[0] === name).map((o) => o[1]);
   check('they are used where they are, read-only, and nothing is downloaded', keptOpt('--volume').join() === `${join(HAVE, 'kept')}:/models:ro` && !downloads.some((d) => d.startsWith('kept/')) && !existsSync(join(HOME, 'models', `kept-${REV.slice(0, 8)}`)), `${keptOpt('--volume')} ${downloads}`);
   check('what was checked is noted, so it is checked once', JSON.parse(readFileSync(join(HOME, 'found.json'), 'utf8'))[`org/kept@${REV}`]?.path === join(HAVE, 'kept') && readdirSync(join(HAVE, 'kept')).sort().join() === 'config.json,model.safetensors');

@@ -48,7 +48,7 @@ export function start(id, picked) {
 }
 async function begin(id, picked) {
   const recipe = find(id) || fail(404, 'No such recipe');
-  const why = blocked(id) || shortNow(id);
+  const why = blocked(id) || weights.pathProblem(recipe.launch) || shortNow(id);
   if (why) fail(409, why);
   const host = recipe.launch.kind === 'host';
   if (!host && !status.docker.ok) fail(503, status.docker.error);

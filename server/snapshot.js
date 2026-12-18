@@ -20,7 +20,8 @@ const LOOPBACK = /^(127\.|::1$|::ffff:127\.)/;
 let snapshot = '{}', zipped = null, signature = '', version = 0, waiters = [];
 export async function publish() {
   const groups = recipes.groups(engine.status.gpus), list = await agents.list(), term = await agents.terminalChoice();
-  for (const g of groups) for (const r of g.recipes) r.ready = weights.onDisk(recipes.find(r.id).launch);
+  const checked = new Map();
+  for (const g of groups) for (const r of g.recipes) Object.assign(r, weights.readiness(recipes.find(r.id).launch, checked));
   const pics = listPictures(), active = activePicture(pics);
   const state = {
     // Apple silicon runs its recipes as host programs, so Docker is only asked for where a container recipe needs it.

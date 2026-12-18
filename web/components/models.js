@@ -24,6 +24,7 @@ export const facts = (r, wide) => [
   ['Intelligence', r.smart === null ? '—' : Math.round(r.smart)], ['C1 speed', r.speed.c1 ? `${rate(r, r.speed.c1)}${r.speed.legacy ? ', from an older test' : ''}` : '—'],
   ...[2, 4, 8].filter((c) => r.speed[`c${c}`] != null).map((c) => [`C${c} total`, rate(r, r.speed[`c${c}`])]),
   ...(r.speed.ttft != null ? [['C1 first token', `${r.speed.ttft} s`]] : []),
+  ...(wide && r.speed.warmups ? [['Local test', `${r.speed.warmups} warm-up · ${r.speed.exact ? 'engine counts' : 'estimated'}`]] : []),
   ...(r.speed.failedAt ? [['Test stopped', `C${r.speed.failedAt} failed`]] : []),
   ['Context', ctxOf(r.ctx)],
   ...(wide ? [['Requests at once', r.seqs], ['GPUs', r.cards]] : [['Engine', r.engine]]), ['KV cache', r.kv || '—'], ['Download', r.sizeGb ? `${Math.round(r.sizeGb)} GB` : '—'],
@@ -52,7 +53,7 @@ export function UseButton(r) {
   if (r.why) return Button({ label: 'Can’t be started here', disabled: true });
   const live = run();
   if (live) return live.recipe !== r.id && Button({ label: live.external ? 'Run' : 'Switch to this model', act: 'switch', kind: 'go', data: { id: r.id } });
-  return r.id === chosen()?.id ? Button({ label: r.ready ? 'Run' : 'Download', act: 'start', go: 'home', kind: 'go' }) : Button({ label: 'Use', act: 'pick', go: 'home', kind: 'go', data: { id: r.id } });
+  return r.id === chosen()?.id ? Button({ label: r.ready ? 'Run' : r.check ? 'Check and run' : 'Download', act: 'start', go: 'home', kind: 'go' }) : Button({ label: 'Use', act: 'pick', go: 'home', kind: 'go', data: { id: r.id } });
 }
 
 // The context lengths the Edit slider steps through.

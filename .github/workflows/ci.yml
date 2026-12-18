@@ -33,6 +33,8 @@ jobs:
         run: node tests/registry.mjs
       - name: Speed sweeps and launch identity
         run: node tests/speed.mjs
+      - name: Weight integrity, repair and disk planning
+        run: node tests/weights.mjs
       - name: Telemetry respects the local setting
         run: node tests/telemetry.mjs
       - name: install.sh, the one-line installer and the release scripts
