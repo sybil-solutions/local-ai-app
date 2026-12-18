@@ -90,7 +90,7 @@ export function chosen() {
 }
 // Home shows only the three tier picks: Fast, Balanced and Smart.
 export const shown = () => picks();
-export const cardKey = (id) => `${s.dev} ${id}`; // a recipe id can mean a different model on another machine
+export const cardKey = (id) => `${s.dev} ${D()?.catalog?.id || ''} ${id}`; // a refresh can change what a recipe id means
 export const newer = (a, b) => a.localeCompare(b, 'en', { numeric: true }) > 0;
 export const agentName = () => { const h = runHost().state; return (h?.agents || []).find((a) => a.id === h.agent && a.installed)?.name; };
 export const outdated = () => (runHost().state?.agents || []).filter((a) => a.installed && a.version && a.latest && newer(a.latest, a.version) && a.job?.phase !== 'running');

@@ -1,18 +1,41 @@
-import { at, event, own, readJson, together, writeJson } from './util.js';
+import { createHash } from 'node:crypto';
+import { at, event, own, readJson, stable, together, writeJson } from './util.js';
 
 const speedsFile = at('speeds.json');
 const loadsFile = at('loads.json');
 const speeds = Object.assign(Object.create(null), readJson(speedsFile, {}));
 const loads = Object.assign(Object.create(null), readJson(loadsFile, {}));
-const LEVELS = [1, 4, 8];
+const LEVELS = [1, 2, 4, 8];
 const WAVES = 2;
+const SUITE = 'local-ai/stream/2';
 
-export const speedOf = (id) => own(speeds, id) || null;
-export const loadSeconds = (id) => own(loads, id) || null;
-export function saveLoad(id, seconds) { loads[id] = seconds; writeJson(loadsFile, loads); }
-export function forget(id) { if (own(speeds, id)) { delete speeds[id]; writeJson(speedsFile, speeds); } }
+// Recipe names survive engine and weight changes. Bind observations to the
+// launch that ran, even when a refresh happens during startup or measurement.
+const ids = new WeakMap();
+export function launchId(recipe) {
+  if (!recipe?.launch) return null;
+  if (!ids.has(recipe)) {
+    const key = stable([recipe.card, recipe.model, recipe.engine, recipe.weights, recipe.launch]);
+    ids.set(recipe, createHash('sha256').update(key).digest('hex'));
+  }
+  return ids.get(recipe);
+}
+export function speedOf(id, launch) {
+  const hit = own(speeds, id);
+  return launch && hit?.launch === launch && hit.suite === SUITE ? hit : null;
+}
+export const loadSeconds = (id, launch) => launch && own(loads, id)?.launch === launch ? loads[id].seconds : null;
+export function saveLoad(id, launch, seconds) {
+  if (!launch) return;
+  loads[id] = { launch, seconds };
+  try { writeJson(loadsFile, loads); }
+  catch (e) { event('warn', 'load.save.failed', { id, error: e.message }); }
+}
 
-const median = (list) => [...list].sort((a, b) => a - b)[Math.floor(list.length / 2)];
+function median(list) {
+  const sorted = [...list].sort((a, b) => a - b), mid = Math.floor(sorted.length / 2);
+  return list.length % 2 ? sorted[mid] : (sorted[mid - 1] + sorted[mid]) / 2;
+}
 
 // One streamed answer: when its first and last token arrived, and how many the engine says it wrote. The request
 // asks for a short story and lets the model end it by itself: no limit is put on the answer's length.
@@ -34,7 +57,7 @@ async function answer(url, model, signal) {
       if (!line.startsWith('data:') || line.includes('[DONE]')) continue;
       let data;
       try { data = JSON.parse(line.slice(5)); } catch { continue; }
-      if (data.usage?.completion_tokens) reported = data.usage.completion_tokens;
+      if (Number.isSafeInteger(data.usage?.completion_tokens) && data.usage.completion_tokens > 0) reported = data.usage.completion_tokens;
       const delta = data.choices?.[0]?.delta;
       if (delta && (delta.content || delta.reasoning_content || delta.reasoning)) { first ||= now; last = now; chunks++; }
     }
@@ -47,22 +70,35 @@ async function answer(url, model, signal) {
 async function wave(url, model, c, signal) {
   const all = await together(signal, Array.from({ length: c }, () => (either) => answer(url, model, either)));
   const seconds = (Math.max(...all.map((a) => a.last)) - Math.min(...all.map((a) => a.first))) / 1000;
-  return { total: all.reduce((n, a) => n + a.tokens - 1, 0) / seconds, ttft: median(all.map((a) => a.first - a.started)) / 1000, exact: all.every((a) => a.exact) };
+  const tokens = all.reduce((n, a) => n + a.tokens - 1, 0);
+  if (tokens <= 0 || seconds <= 0) throw new Error('engine returned no measurable tokens');
+  return { tokens, seconds, total: tokens / seconds, ttft: median(all.map((a) => a.first - a.started)) / 1000, exact: all.every((a) => a.exact) };
 }
 
-export async function measure({ id, url, model, seqs, signal, onLevel }) {
+export async function measure({ id, launch, url, model, seqs, signal, onLevel }) {
   await answer(url, model, signal); // the first answer after a load is always slow, so it does not count
-  const result = { at: new Date().toISOString(), exact: true };
-  for (const c of LEVELS.filter((level) => level <= seqs)) {
+  const result = { suite: SUITE, launch, at: new Date().toISOString(), exact: true, waves: {} };
+  for (const c of LEVELS.filter((level) => level <= Math.max(1, seqs || 1))) {
     onLevel(c);
     const waves = [];
-    for (let i = 0; i < WAVES; i++) waves.push(await wave(url, model, c, signal));
+    try {
+      for (let i = 0; i < WAVES; i++) waves.push(await wave(url, model, c, signal));
+    } catch (e) {
+      if (signal.aborted || c === 1) throw e;
+      result.failedAt = c;
+      event('warn', 'speed.incomplete', { id, concurrency: c, error: e.message });
+      break;
+    }
+    result.waves[c] = waves;
     result[`c${c}`] = Math.round(median(waves.map((w) => w.total)) * 10) / 10;
     if (c === 1) result.ttft = Math.round(median(waves.map((w) => w.ttft)) * 100) / 100;
     result.exact &&= waves.every((w) => w.exact);
   }
-  speeds[id] = result;
-  writeJson(speedsFile, speeds);
-  event('info', 'speed.measured', { id, ...result });
+  signal.throwIfAborted();
+  if (launch) {
+    writeJson(speedsFile, { ...speeds, [id]: result });
+    speeds[id] = result;
+  }
+  event('info', 'speed.measured', { id, launch, c1: result.c1, c2: result.c2, c4: result.c4, c8: result.c8 });
   return result;
 }

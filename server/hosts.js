@@ -147,7 +147,7 @@ export async function launchHost(r, recipe, signal) {
   await new Promise((done, failed) => { child.once('spawn', done); child.once('error', failed); });
   child.unref();
   r.pid = child.pid;
-  hosts[r.id] = { pid: child.pid, inner, env, recipe: r.recipe, gpus: r.gpus, since: r.since, started: await startedAt(child.pid) };
+  hosts[r.id] = { pid: child.pid, inner, env, recipe: r.recipe, launchId: r.launchId, gpus: r.gpus, since: r.since, started: await startedAt(child.pid) };
   saveHosts();
   if (signal.aborted) return stopHost(r);
   try { await openFront(r, inner); } catch (e) { await stopHost(r); throw new Error(`Could not open port ${r.id}: ${e.message}`, { cause: e }); }
@@ -218,7 +218,7 @@ export async function adoptHosts() {
     const id = +key;
     if (!h.inner || !alive(h.pid) || (await cwdOf(h.pid)) !== realDir(id) || (h.started && (await startedAt(h.pid)) !== h.started)) { delete hosts[key]; continue; }
     if (runs.has(id)) continue;
-    const r = { id, recipe: h.recipe, host: true, name: label(h.recipe), url: `http://${ENGINE_HOST}:${id}`, gpus: h.gpus, phase: 'starting', detail: 'Loading model', progress: null, error: null, since: h.since, busy: false, pid: h.pid, env: h.env, apis: null, stats: null, misses: 0, seen: true };
+    const r = { id, recipe: h.recipe, launchId: h.launchId, host: true, name: label(h.recipe), url: `http://${ENGINE_HOST}:${id}`, gpus: h.gpus, phase: 'starting', detail: 'Loading model', progress: null, error: null, since: h.since, busy: false, pid: h.pid, env: h.env, apis: null, stats: null, misses: 0, seen: true };
     try { await openFront(r, h.inner); } catch (e) {
       r.url = `http://127.0.0.1:${h.inner}`; r.reachable = false; // its port is taken; the engine is still usable on loopback
       event('warn', 'run.port', { id, error: e.message });

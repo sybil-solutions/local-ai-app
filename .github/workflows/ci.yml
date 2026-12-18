@@ -31,6 +31,8 @@ jobs:
         run: node tests/screens.mjs
       - name: Registry integrity, cache recovery and offline refresh
         run: node tests/registry.mjs
+      - name: Speed sweeps and launch identity
+        run: node tests/speed.mjs
       - name: Telemetry respects the local setting
         run: node tests/telemetry.mjs
       - name: install.sh, the one-line installer and the release scripts

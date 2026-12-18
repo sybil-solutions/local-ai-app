@@ -2,7 +2,7 @@
 // for a container, a host run and a model someone else started.
 import { find } from './recipes.js';
 import { runs, setFailed, update } from './runs.js';
-import { measure, saveLoad, speedOf } from './speed.js';
+import { launchId, measure, saveLoad, speedOf } from './speed.js';
 import * as telemetry from './telemetry.js';
 import * as usage from './usage.js';
 import { event, fail } from './util.js';
@@ -42,10 +42,13 @@ async function testReply(r) {
   } catch { return false; }
 }
 
-function startMeasure(r) {
+function matchingRecipe(r) {
   const recipe = find(r.recipe);
+  return r.launchId && r.launchId === launchId(recipe) ? recipe : null;
+}
+function startMeasure(r, recipe) {
   update(r, { tried: true, measureAbort: new AbortController(), measuring: 1 });
-  measure({ id: r.recipe, url: r.url, model: r.served, seqs: recipe?.launch.seqs || 1, signal: r.measureAbort.signal, onLevel: (c) => { r.measuring = c; } })
+  measure({ id: r.recipe, launch: r.launchId, url: r.url, model: r.served, seqs: recipe.launch.seqs || 1, signal: r.measureAbort.signal, onLevel: (c) => { r.measuring = c; } })
     .catch((e) => { if (!r.measureAbort?.signal.aborted) event('warn', 'speed.failed', { id: r.recipe, error: e.message }); })
     .finally(() => update(r, { measuring: 0, measureAbort: null, benchmarked: true }));
 }
@@ -55,7 +58,8 @@ export function measureNow(rawId) {
   if (r.phase !== 'ready' || r.external) fail(409, 'The model is not ready');
   if (r.measuring) fail(409, 'Already measuring');
   if (r.stats?.active) fail(409, 'It is busy answering');
-  startMeasure(r);
+  const recipe = matchingRecipe(r) || fail(409, 'Restart this model from its current recipe before measuring');
+  startMeasure(r, recipe);
   return { id: r.id };
 }
 
@@ -86,7 +90,7 @@ export async function health(r) {
       const seconds = Math.round((Date.now() - r.since) / 1000);
       update(r, { phase: 'ready', detail: null, error: null, failure: null, seen: true, readyAt: Date.now() });
       if (!r.external && !adopted) telemetry.record('started');
-      if (!adopted) saveLoad(r.recipe, seconds);
+      if (!adopted) saveLoad(r.recipe, r.launchId, seconds);
       event('info', 'run.ready', { id: r.id, recipe: r.recipe, seconds });
     });
   }
@@ -96,7 +100,10 @@ export async function health(r) {
     else {
       await usage.scrape(r, now);
       const still = runs.get(id) === r && r.phase === 'ready'; // it may have been stopped while we were reading it
-      if (still && up && !r.measuring && !r.tried && !speedOf(r.recipe) && !r.stats?.active && now - r.readyAt > 3000) startMeasure(r);
+      if (still && up && !r.measuring && !r.tried && !speedOf(r.recipe, r.launchId) && !r.stats?.active && now - r.readyAt > 3000) {
+        const recipe = matchingRecipe(r);
+        if (recipe) startMeasure(r, recipe);
+      }
     }
   } else if (!r.seen && r.phase !== 'failed' && now - r.since > START_DEADLINE) {
     setFailed(r, 'The engine did not become ready within 2 hours');

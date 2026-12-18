@@ -4,7 +4,7 @@ import { readFileSync } from 'node:fs';
 import { availableParallelism, freemem, totalmem } from 'node:os';
 import { flagProblem, resourceProblem } from './docker.js';
 import { catalog, refresh as updateRegistry } from './registry.js';
-import { loadSeconds, speedOf } from './speed.js';
+import { launchId, loadSeconds, speedOf } from './speed.js';
 import { at, bytesUpTo, config, event, fail, own, readJson, saveConfig, stable, writeJson } from './util.js';
 export { registry } from './registry.js';
 
@@ -155,17 +155,18 @@ function view(id) {
   const recipe = find(id);
   const model = own(catalog.models, recipe.model);
   const proof = recipe.proof?.find((p) => !p.failed);
-  const measured = speedOf(id);
+  const launch = launchId(recipe), measured = speedOf(id, launch);
   const aa = score(recipe.model);
   const text = `${(recipe.launch.args || []).join(' ')} ${recipe.launch.config?.text || ''}`;
   return {
     id, local: isLocal(id), host: recipe.launch.kind === 'host', approve: asks(id), name: String(recipe.name || model?.name || recipe.model), card: recipe.card,
     cards: whole(recipe.launch.cards, 1), machines: whole(recipe.launch.machines, 1), engine: ENGINES[String(recipe.engine || '').split(/[-@]/)[0]] || 'Custom', ctx: whole(recipe.launch.ctx),
     vision: !!recipe.launch.vision, tps: measured?.c1 ?? amount(proof?.tps), smart: amount(aa?.index), seqs: whole(recipe.launch.seqs, 1),
-    speed: { c1: measured?.c1 ?? amount(proof?.tps), c4: measured?.c4 ?? null, c8: measured?.c8 ?? null, measured: !!measured, exact: measured?.exact ?? true, ttft: measured?.ttft ?? null, at: measured?.at ?? null,
+    speed: { c1: measured?.c1 ?? amount(proof?.tps), c2: measured?.c2 ?? null, c4: measured?.c4 ?? null, c8: measured?.c8 ?? null,
+      failedAt: measured?.failedAt ?? null, measured: !!measured, exact: measured?.exact ?? true, ttft: measured?.ttft ?? null, at: measured?.at ?? null,
       legacy: !measured && !!proof?.legacy }, // its only speed is from the registry's older acceptance, which did not measure speed the way the lab does now
     sizeGb: amount(own(catalog.builds, recipe.weights)?.size_gb),
-    released: typeof model?.released === 'string' ? model.released : null, loadS: loadSeconds(id),
+    released: typeof model?.released === 'string' ? model.released : null, loadS: loadSeconds(id, launch),
     think: !!model?.reasoning, tools: /tool-call-parser|enable-auto-tool-choice|--jinja/.test(text) || String(proof?.gates || '').split(' ').includes('tools'), // its arguments say so, or the lab saw it call one
     kv: /--kv-cache-dtype[= ](?!auto)(\S+)/.exec(text)?.[1] || null,
   };

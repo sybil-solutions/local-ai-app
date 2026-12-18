@@ -56,6 +56,7 @@ export function dockerArgs({ run, launch, name, bind, mounts = [], configFile = 
   const env = Object.entries(launch.env || {}).filter(([k]) => !['NVIDIA_VISIBLE_DEVICES', 'CUDA_VISIBLE_DEVICES'].includes(k));
   return ['run', '-d', `--name=${name}`,
     '--label=local-ai=1', `--label=local-ai.port=${run.id}`, `--label=local-ai.recipe=${run.recipe}`, `--label=local-ai.gpus=${run.gpus.join('+')}`, `--label=local-ai.since=${run.since}`, `--label=local-ai.reach=${+run.reachable}`,
+    ...(run.launchId ? [`--label=local-ai.launch=${run.launchId}`] : []),
     ...(cpu ? [] : devices ? [...(devices.kfd ? [`--device=${devices.kfd}`, ...(devices.groups || []).map((gid) => `--group-add=${gid}`)] : []),
       ...devices.nodes.map((node) => `--device=${node}`), `--volume=${devices.links}:/dev/dri/by-path:ro`] : [`--gpus="device=${run.gpus.join(',')}"`]), ...bind.map((host) => `--publish=${host}:${run.id}:${launch.port}`),
     ...(trusted ? [] : ['--security-opt=no-new-privileges']), ...(launch.shm ? [`--shm-size=${launch.shm}`] : []), ...kept, ...(resourceProblem(launch) ? [] : resourceArgs(launch.resources)),

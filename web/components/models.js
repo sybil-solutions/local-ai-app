@@ -18,9 +18,14 @@ export const Caps = (r) => capsOf(r).map(([k, name, v]) => {
 });
 export const CapNames = (r) => capsOf(r).map(([k, name, v]) => html`<span class="cap">${Icon(k, 14)}${k === 'gpu' ? `${v} GPUs` : v === true ? name : `${name} ${v}`}</span>`);
 
-// A model's numbers. The desktop page has room for two more rows; the panel names the engine instead.
+// Only completed concurrency levels have rates. Higher levels are totals across requests.
+const rate = (r, speed) => `${r.speed.exact === false ? '≈' : ''}${Math.round(speed)} tok/s`;
 export const facts = (r, wide) => [
-  ['Intelligence', r.smart === null ? '—' : Math.round(r.smart)], ['C1 speed', r.speed.c1 ? `${Math.round(r.speed.c1)} tok/s${r.speed.legacy ? ', from an older test' : ''}` : '—'], ['Context', ctxOf(r.ctx)],
+  ['Intelligence', r.smart === null ? '—' : Math.round(r.smart)], ['C1 speed', r.speed.c1 ? `${rate(r, r.speed.c1)}${r.speed.legacy ? ', from an older test' : ''}` : '—'],
+  ...[2, 4, 8].filter((c) => r.speed[`c${c}`] != null).map((c) => [`C${c} total`, rate(r, r.speed[`c${c}`])]),
+  ...(r.speed.ttft != null ? [['C1 first token', `${r.speed.ttft} s`]] : []),
+  ...(r.speed.failedAt ? [['Test stopped', `C${r.speed.failedAt} failed`]] : []),
+  ['Context', ctxOf(r.ctx)],
   ...(wide ? [['Requests at once', r.seqs], ['GPUs', r.cards]] : [['Engine', r.engine]]), ['KV cache', r.kv || '—'], ['Download', r.sizeGb ? `${Math.round(r.sizeGb)} GB` : '—'],
 ];
 export const ModelDetail = (r) => html`<div class="mdetail"><div class="ics">${Caps(r)}</div>${KeyValue(facts(r), { small: true })}</div>`;

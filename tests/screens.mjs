@@ -29,7 +29,7 @@ globalThis.getComputedStyle = () => ({ getPropertyValue: () => '' });
 globalThis.document = { querySelector: () => ({ content: 'fixture-key' }), documentElement: { dataset, style: { setProperty() {} }, classList: { toggle() {} } } };
 
 const load = (file) => import(pathToFileURL(join(WEB, file)).href);
-const { s } = await load('state.js');
+const { cardKey, s } = await load('state.js');
 const { SCREENS, STATE } = await load('screens.js');
 const { NavBar, DeskHome, DeskPage } = await load('desktop.js');
 const { resolve } = await load('state.js');
@@ -41,7 +41,7 @@ let poison = false;
 const t = (text) => (poison ? `${text}${PAYLOAD}` : text); // free text: names, messages, anything a person or a machine wrote
 
 const recipe = (id, name, extra = {}) => ({ id: t(id), name: t(name), local: false, host: false, card: 'card', cards: 1, engine: t('vLLM'), ctx: 262144, seqs: 8, vision: true, think: true, tools: true, kv: t('fp8'),
-  tps: 120, smart: 41.5, sizeGb: 19.2, released: '2026-09-01', loadS: 95, ready: true, speed: { c1: 120.4, c4: 310, c8: 520, measured: true, exact: true, ttft: 0.21, at: '2026-11-09T10:00:00.000Z' }, ...extra });
+  tps: 120, smart: 41.5, sizeGb: 19.2, released: '2026-09-01', loadS: 95, ready: true, speed: { c1: 120.4, c2: 205, c4: 310, c8: 520, measured: true, exact: true, ttft: 0.21, at: '2026-11-09T10:00:00.000Z' }, ...extra });
 const RECIPES = () => [recipe('r/fast', 'Fast Model 3.5'), recipe('r/balanced', 'Balanced Model'), recipe('r/smart', 'Smart Model 27B', { cards: 2, kv: null, ready: false }),
   recipe('r/host', 'Host Model MLX', { host: true, engine: t('MLX'), sizeGb: null, smart: null, speed: { c1: null, c4: null, c8: null, measured: false, exact: true, ttft: null, at: null }, vision: false, tools: false, loadS: null }),
   recipe('r/mine', 'My Own Recipe', { local: true, released: null })];
@@ -173,8 +173,8 @@ const PAGES = [
   ['usage', base({ usage: { days: [], hours: {}, runs: [] }, span: 'run' })], ['usage', base({ usage: { days: [], hours: {}, runs: [] }, span: 'all' })],
   ['adv-models', base()], ['adv-models', base({ modelOpen: t('r/host') })], ['adv-models', base({ dev: 0 })],
   ['model-page', base({ modelOpen: t('r/smart') })], ['model-page', base({ modelOpen: t('r/host') })], ['model-page', base({ modelOpen: t('gone') })], ['model-page', base({ modelOpen: t('r/fast') })],
-  ['model-page', () => { base({ modelOpen: t('r/balanced') })(); s.cards[`-1 ${t('r/balanced')}`] = { error: t('This model has no card on Hugging Face') }; }],
-  ['model-page', () => { base({ modelOpen: t('r/balanced') })(); s.cards[`-1 ${t('r/balanced')}`] = { repo: t('org/model'), license: t('apache-2.0'), downloads: 123456, md: CARD_MD(), html: markdown(CARD_MD()) }; }],
+  ['model-page', () => { base({ modelOpen: t('r/balanced') })(); s.cards[cardKey(t('r/balanced'))] = { error: t('This model has no card on Hugging Face') }; }],
+  ['model-page', () => { base({ modelOpen: t('r/balanced') })(); s.cards[cardKey(t('r/balanced'))] = { repo: t('org/model'), license: t('apache-2.0'), downloads: 123456, md: CARD_MD(), html: markdown(CARD_MD()) }; }],
   ['model-page', () => { base({ modelOpen: t('r/mine') }, { runs: [] })(); }],
   ['approve', base({ asking: t('r/host') })], ['approve', base({ asking: t('gone') })],
   ['approve', base({ asking: t('r/host'), look: { id: t('r/host'), launch: { kind: 'host', command: ['python3', t('serve.py'), '--port', '8080'], pip: [t('mlx-lm==0.30.0')], weights: [{ repo: t('org/model'), revision: t('0123456789abcdef'), at: 'model' }], config: { at: t('serve.py'), text: t('print("hello")\n') } } } })],

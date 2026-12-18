@@ -74,7 +74,7 @@ export const containerLogs = async (r, lines) => { const out = await docker(['lo
 
 // Each label is asked for by name, as a column of its own. Docker's list of all labels is joined with commas, and a
 // label an image brings along could hold a comma and a name of ours after it.
-const LABELS = ['port', 'recipe', 'reach', 'gpus', 'since'];
+const LABELS = ['port', 'recipe', 'reach', 'gpus', 'since', 'launch'];
 
 async function inspectAll() {
   const ps = await docker(['ps', '-a', '--filter', 'label=local-ai=1', '--format', ['{{.Names}}', '{{.State}}', '{{.Status}}', ...LABELS.map((k) => `{{.Label "local-ai.${k}"}}`)].join('\t')], { timeout: 10000 });
@@ -111,7 +111,7 @@ async function reconcile(c, listedAt) {
   const id = +c.labels['local-ai.port'];
   let r = runs.get(id);
   if (!r) {
-    r = { id, recipe: c.labels['local-ai.recipe'], name: label(c.labels['local-ai.recipe']), url: `http://${ENGINE_HOST}:${id}`, reachable: c.labels['local-ai.reach'] ? c.labels['local-ai.reach'] === '1' : !/^127\./.test(HOST), gpus: (c.labels['local-ai.gpus'] || '').split('+').filter(Boolean).map(Number), phase: 'starting', detail: 'Loading model', progress: null, error: null, since: +c.labels['local-ai.since'] || Date.now(), busy: false, container: c.name, apis: null, stats: null, misses: 0, seen: true };
+    r = { id, recipe: c.labels['local-ai.recipe'], launchId: c.labels['local-ai.launch'], name: label(c.labels['local-ai.recipe']), url: `http://${ENGINE_HOST}:${id}`, reachable: c.labels['local-ai.reach'] ? c.labels['local-ai.reach'] === '1' : !/^127\./.test(HOST), gpus: (c.labels['local-ai.gpus'] || '').split('+').filter(Boolean).map(Number), phase: 'starting', detail: 'Loading model', progress: null, error: null, since: +c.labels['local-ai.since'] || Date.now(), busy: false, container: c.name, apis: null, stats: null, misses: 0, seen: true };
     runs.set(id, r);
     event('info', 'run.adopted', { id, recipe: r.recipe });
   }

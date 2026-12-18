@@ -9,7 +9,6 @@ import * as engine from './engine.js';
 import * as machines from './machines.js';
 import * as recipes from './recipes.js';
 import { answer, publish, rememberTarget, sized } from './snapshot.js';
-import * as speed from './speed.js';
 import { sendStatic } from './static.js';
 import * as telemetry from './telemetry.js';
 import * as update from './update.js';
@@ -180,7 +179,7 @@ const ROUTES = compile({
   'GET /api/runs/:id/logs': ({ p, q }) => engine.logs(p.id, q.get('tail')),
   'POST /api/runs/:id/measure': ({ p }) => engine.measureNow(p.id),
   'GET /api/recipe': ({ q }) => recipes.raw(q.get('id')),
-  'POST /api/recipes': ({ b }) => { const saved = recipes.save(b); speed.forget(saved.id); return saved; },
+  'POST /api/recipes': ({ b }) => recipes.save(b),
   'DELETE /api/recipes': ({ q }) => recipes.reset(q.get('id')),
   'POST /api/refresh': async () => { await recipes.refresh(); return recipes.registry(); },
   'GET /api/card': ({ q }) => recipes.card(q.get('id')),
