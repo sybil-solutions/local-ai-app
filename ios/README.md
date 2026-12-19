@@ -53,6 +53,20 @@ TEST_RUNNER_LOCAL_AI_ADDRESS=127.0.0.1 TEST_RUNNER_LOCAL_AI_KEY=<key> \
 
 **Not yet checked: the app on an iPhone.** The iPhone build compiles and links llama.cpp, but it has not been run on a phone, so the download screen, loading the model on the phone's GPU, and speed and memory there are untested.
 
+## Without a Mac: TestFlight from GitHub
+
+`.github/workflows/ios.yml` builds the app on GitHub's Macs. A pull request that touches `ios/` is built for the Simulator and archived for iPhones, unsigned. A push to a branch named `testflight/<anything>` signs that archive and sends it to TestFlight:
+
+```
+git push origin HEAD:testflight/$(date +%Y%m%d-%H%M)
+```
+
+It needs, once:
+
+1. An App Store Connect API key with the **Admin** role (Users and Access › Integrations › App Store Connect API), saved as the repository secrets `ASC_KEY_ID`, `ASC_ISSUER_ID` and `ASC_KEY_P8` (the contents of the `.p8` file), and the team's id as `APPLE_TEAM_ID`. The key signs with the certificate Apple keeps for the team, so no certificate or profile is stored anywhere.
+2. The app's record in App Store Connect (Apps › New App) with the bundle id `ai.sybilsolutions.local.ios`.
+3. Yourself in an internal testing group under the app's TestFlight tab. Internal testers get each build without review; it installs from the TestFlight app on the phone.
+
 ## Before the App Store
 
 These need your Apple account, so they are not done:
